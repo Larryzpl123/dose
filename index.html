@@ -368,7 +368,7 @@ async function create(){readForm();if(!await netStart())return;
   enter(c)}
 async function join(){readForm();const c=($('#code')?.value||'').trim().toUpperCase();if(c.length!==4){alert('Enter the 4-letter code.');return}
   if(!await netStart())return;
-  try{await net.transact(rp(c),r=>{if(!r)return;const seats=seatsOf(r);if(seats.some(x=>x.uid===uid))return r;if(r.state||seats.length>=MAXP)return;
+  try{await net.transact(rp(c),r=>{if(!r)return r; /* Firebase may call this first with an empty cache: return it so Firebase retries with the real data */const seats=seatsOf(r);if(seats.some(x=>x.uid===uid))return r;if(r.state||seats.length>=MAXP)return;
     const k=Array.from({length:MAXP},(_,i)=>i).find(i=>!r['s'+i]);r['s'+k]={uid,name:myName,f:myFate};return r})}catch(e){console.error(e);alert('Could not join.');return}
   const r=await net.get(rp(c));if(!r){alert('No room with that code.');return}
   if(!seatsOf(r).some(x=>x.uid===uid)){alert(r.state?'That game has already started.':'That room is full.');return}
