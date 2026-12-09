@@ -106,7 +106,7 @@ function newDeck(){const d=[];for(let v=1;v<=6;v++)for(let i=0;i<5;i++)d.push(v)
 
 /* ----------------------------------------------------------------- state */
 let S=null,screen='home',aiT=null,pending=null,mode='local',me=-1; // pending: {kind:'rep'|'push', by}; me = my seat online
-let setup={n:2,seats:[{h:true,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'NEU'},{h:false,f:'T'},{h:false,f:'B'}]};
+let setup={n:2,seats:[{h:true,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'NEU'},{h:false,f:'T'},{h:false,f:'B'},{h:false,f:'MK'},{h:false,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'T'},{h:false,f:'B'}]};
 
 function startMatch(){
   const pl=setup.seats.slice(0,setup.n).map((s,i)=>({name:s.h?`Player ${i+1}`:`Computer ${i+1}`,h:s.h,f:s.f,score:0,mir:s.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[s.f].uses}));
@@ -241,7 +241,7 @@ function showHome(){screen='home';clearTimeout(aiT);closeModal();
   <div class="stack"><button class="btn pri" data-a="setup">Play on this computer</button><button class="btn" data-a="online">Play online</button><button class="btn" data-a="rules">How to play</button></div></div></div>`}
 function showSetup(){screen='setup';
   app().innerHTML=bar()+`<div class="wrap"><h2>Players</h2><div class="box">
-   <div style="margin-bottom:8px">How many players? ${[2,3,4,5].map(n=>`<button class="btn ${setup.n===n?'pri':''}" data-a="num" data-v="${n}">${n}</button>`).join(' ')}</div>
+   <div style="margin-bottom:8px">How many players? ${[2,3,4,5,6,7,8,9,10].map(n=>`<button class="btn ${setup.n===n?'pri':''}" data-a="num" data-v="${n}">${n}</button>`).join(' ')}</div>
    ${setup.seats.slice(0,setup.n).map((s,i)=>`<div class="seatrow"><b>Seat ${i+1}</b>
      <select data-seat="${i}" data-k="h"><option value="1" ${s.h?'selected':''}>Person</option><option value="0" ${s.h?'':'selected'}>Computer</option></select>
      <select data-seat="${i}" data-k="f">${FKEYS.map(k=>`<option value="${k}" ${s.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select></div>
@@ -326,7 +326,7 @@ function send(i,a,x){
 }
 /* ----------------------------------------------------------------- online: Firebase room codes */
 const FIREBASE_CONFIG={apiKey:'',authDomain:'petri-8cd94.firebaseapp.com',databaseURL:'https://petri-8cd94-default-rtdb.firebaseio.com',projectId:'petri-8cd94'};
-const DB_ROOT='petri',PREFIX='dose_',MAXP=5;   // inside the folder the existing database rules open
+const DB_ROOT='petri',PREFIX='dose_',MAXP=10;   // inside the folder the existing database rules open
 const LOCALNET=/[?&]local\b/.test(location.search);
 const uid=(()=>{try{let u=sessionStorage.getItem('dose-uid');if(!u){u=Math.random().toString(36).slice(2,10);sessionStorage.setItem('dose-uid',u)}return u}catch(_){return Math.random().toString(36).slice(2,10)}})();
 const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('load '+src));document.head.appendChild(s)});
@@ -359,7 +359,7 @@ function showOnline(){screen='online';
    <div class="seatrow"><b>Your cell</b><select id="fate" onchange="myFate=this.value;document.getElementById('fdesc').innerHTML=fdesc(this.value)">${FKEYS.map(k=>`<option value="${k}" ${myFate===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select><span></span></div>
    <div id="fdesc" class="muted" style="margin:-2px 0 10px 100px;font-size:13.5px">${fdesc(myFate)}</div>
    <div class="actions"><button class="btn pri" data-a="create">Create room</button><input id="code" maxlength="4" placeholder="CODE" style="width:110px;text-transform:uppercase;letter-spacing:3px;text-align:center;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px"><button class="btn" data-a="join">Join room</button></div>
-   <p class="muted">2 to 5 players, each on their own device. One player creates a room and shares the 4-letter code.</p></div></div>`}
+   <p class="muted">2 to 10 players, each on their own device. One player creates a room and shares the 4-letter code.</p></div></div>`}
 const fdesc=k=>`<b style="color:var(--ink)">${FATES[k].ab}${FATES[k].uses?` (${FATES[k].uses} per match)`:''}:</b> ${esc(FATES[k].d)}`;
 function readForm(){myName=($('#nm')?.value||'').trim()||'Player';myFate=$('#fate')?.value||myFate;try{localStorage.setItem('dose-name',myName)}catch(_){}}
 async function create(){readForm();if(!await netStart())return;
