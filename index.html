@@ -412,17 +412,17 @@ function cellIcon(k,sz=34){const c=CELLC[k],r=15;let nuc='',extra='';
   return `<svg class="cico" width="${sz}" height="${sz}" viewBox="0 0 34 34" aria-hidden="true">${body}<g fill="${c}" opacity=".75">${nuc}</g>${extra}</svg>`}
 /* gene diagram: enhancer and promoter, open (activators can reach them) or wrapped in nucleosomes */
 function dnaSVG(g,open,lv,on){const acts=Math.min(5,Math.ceil(lv/4));
-  const nucs=open?'':[62,92,122,238,268].map(x=>`<g><circle cx="${x}" cy="36" r="14" fill="var(--panel2)" stroke="var(--muted)" stroke-width="1.4"/><path d="M${x-15} 33q15 -14 30 0M${x-15} 39q15 14 30 0" fill="none" stroke="var(--acc)" stroke-width="2.2"/></g>`).join('')+`<text x="165" y="13" text-anchor="middle" font-size="10.5" fill="var(--muted)">nucleosomes: DNA wrapped around histones</text>`;
+  const nucs=open?'':[62,92,122,238,268].map(x=>`<g><circle cx="${x}" cy="36" r="14" fill="var(--panel2)" stroke="var(--muted)" stroke-width="1.4"/><path d="M${x-15} 33q15 -14 30 0M${x-15} 39q15 14 30 0" fill="none" stroke="var(--acc)" stroke-width="2.2"/></g>`).join('')+`<text x="8" y="13" font-size="10.5" fill="var(--muted)">nucleosomes (DNA on histones)</text>`;
   const binds=open?Array.from({length:acts},(_,k)=>`<g class="bindin" style="animation-delay:${k*60}ms"><circle cx="${62+k*15}" cy="17" r="7" fill="var(--gold)"/><text x="${62+k*15}" y="20.5" text-anchor="middle" font-size="9" font-weight="800" fill="#222">TF</text></g>`).join(''):'';
   return `<svg class="dna" viewBox="0 0 560 74" role="img" aria-label="${g.n} gene: enhancer, promoter and coding region">
    <line x1="8" y1="36" x2="552" y2="36" stroke="var(--muted)" stroke-width="3"/>
    <rect x="44" y="27" width="96" height="18" rx="4" fill="var(--acc)" opacity=".85"/><text x="92" y="40" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">enhancer</text>
    <rect x="222" y="27" width="62" height="18" rx="4" fill="var(--gold)" opacity=".9"/><text x="253" y="40" text-anchor="middle" font-size="11" font-weight="700" fill="#222">promoter</text>
    <path d="M290 27v-12h22" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M310 10l7 5-7 5z" fill="var(--ink)"/>
-   <rect x="300" y="27" width="232" height="18" rx="4" fill="${open?'var(--ink)':'var(--line)'}" opacity="${open?'.85':'1'}"/><text x="416" y="40" text-anchor="middle" font-size="11" font-weight="800" fill="${open?'var(--bg)':'var(--muted)'}">${g.n} coding region</text>
+   <rect x="300" y="27" width="232" height="18" rx="4" fill="${on?'var(--ink)':'var(--line)'}" opacity="${on?'.85':'1'}"/><text x="416" y="40" text-anchor="middle" font-size="11" font-weight="800" fill="${on?'var(--bg)':'var(--muted)'}">${g.n} coding region</text>
    ${binds}${nucs}
    ${on?`<g class="bindin"><ellipse cx="253" cy="15" rx="20" ry="10" fill="var(--acc)"/><text x="253" y="19" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">Pol II</text>${[0,1,2].map(k=>`<path d="M${330+k*62} 22q8 -8 16 0t16 0t16 0" fill="none" stroke="var(--gold)" stroke-width="2.4" class="mrna" style="animation-delay:${k*.25}s"/>`).join('')}<text x="530" y="14" text-anchor="end" font-size="11" font-weight="800" fill="var(--gold)">ON: making mRNA</text></g>`:`<text x="530" y="18" text-anchor="end" font-size="11" font-weight="700" fill="var(--muted)">OFF</text>`}
-   <text x="92" y="66" text-anchor="middle" font-size="10.5" fill="var(--muted)">${open?'activators (TF cards) bind here':'covered: activators barely reach it'}</text>
+   <text x="92" y="66" text-anchor="middle" font-size="10.5" fill="var(--muted)">${open?'activators bind here':'covered by nucleosomes'}</text>
    <text x="253" y="66" text-anchor="middle" font-size="10.5" fill="var(--muted)">Pol II starts transcribing here</text></svg>`}
 let SCALE=32;
 function meter(s,w){const pc=x=>Math.min(100,x/SCALE*100);
