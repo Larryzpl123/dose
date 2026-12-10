@@ -65,6 +65,7 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 .cbtn:hover{border-color:var(--acc)}
 .cbtn.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--glow);background:color-mix(in srgb,var(--acc) 14%,var(--panel2))}
 .cpname{font-weight:700;margin-left:6px;font-size:14px}
+.frow{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center;margin:8px 0}
 .lseat{max-width:600px;margin:6px auto;text-align:left}
 .lrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
 .nmin{font:inherit;font-weight:700;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px;width:170px}
@@ -648,9 +649,9 @@ async function netStart(){if(net)return true;try{net=LOCALNET?LocalNet:FirebaseN
 function showOnline(){screen='online';
   app().innerHTML=bar()+`<div class="wrap"><h2>Play online</h2><div class="box">
    ${LOCALNET?'<p class="muted">Local test mode: open this page in several tabs of the same browser.</p>':''}
-   <div class="seatrow"><b>Your name</b><input id="nm" maxlength="14" value="${esc(myName)}" placeholder="Name" style="font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px"><span></span></div>
-   <div class="seatrow"><b>Your cell</b>${cellPick(myFate,'form')}<span></span></div>
-   <div id="fdesc" class="muted" style="margin:-2px 0 10px 100px;font-size:13.5px">${fdesc(myFate)}</div>
+   <div class="frow"><b>Your name</b><input id="nm" maxlength="14" value="${esc(myName)}" placeholder="Name" style="font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:220px"></div>
+   <div class="frow"><b>Your cell</b>${cellPick(myFate,'form')}</div>
+   <div id="fdesc" class="muted" style="margin:-2px 0 12px 130px;font-size:13.5px">${fdesc(myFate)}</div>
    <div class="actions"><button class="btn pri" data-a="create">Create room</button><input id="code" maxlength="4" placeholder="CODE" style="width:110px;text-transform:uppercase;letter-spacing:3px;text-align:center;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px"><button class="btn" data-a="join">Join room</button></div>
    <p class="muted">2 to 10 players, each on their own device. One player creates a room and shares the 4-letter code.</p></div></div>`}
 const fdesc=k=>`<b style="color:var(--ink)">${FATES[k].ab}${FATES[k].uses?` (${perMatch(FATES[k].uses)})`:''}:</b> ${esc(FATES[k].d)}`;
