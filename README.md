@@ -47,6 +47,7 @@ The in-game **How to play** page has the full rules, the biology behind every ca
 - **Play online:** 2 to 10 players on their own devices, joined with a 4-letter room code (Firebase Realtime Database). In the room, players change their name and cell; the host can add robots and remove players before the start. During a game, the other people can vote a player out.
 - **Turns:** one at a time (default), or **everyone at once**: all players pick Draw, Stop or a card together each round, and the picks are revealed in turn order. Much faster with many players.
 - **Robot speed:** Normal, Fast or Instant.
+- **Music:** gentle background music generated live in the browser (no audio files). Turn it on or off with the note button; it starts off.
 - **Stats:** win rate overall, by cell type, by mode and by number of players, saved in your browser. Copy a summary or download the records as JSON.
 
 ## Running it

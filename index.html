@@ -125,7 +125,35 @@ const SUN='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="c
 const MOON='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
 try{document.documentElement.dataset.theme=localStorage.getItem('obd-theme')||'dark'}catch(_){}
 const themeBtn=()=>`<button class="icon" data-a="theme" aria-label="Switch theme">${document.documentElement.dataset.theme==='dark'?MOON:SUN}</button>`;
-const bar=()=>`<div class="top"><button class="btn" data-a="home">Menu</button><b>Dose</b><button class="btn" data-a="rules">How to play</button>${themeBtn()}</div>`;
+/* background music: generated live with Web Audio (no audio files), off by default */
+const NOTE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>';
+const NOTE_OFF='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".55"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/><path d="M3 3l18 18"/></svg>';
+let musicPref=(()=>{try{return localStorage.getItem('dose-music')==='1'}catch(_){return false}})();
+const musicBtn=()=>`<button class="icon" data-a="music" aria-label="Music ${musicPref?'on':'off'}" title="Music ${musicPref?'on':'off'}">${musicPref?NOTE:NOTE_OFF}</button>`;
+const Music={ctx:null,on:false,timer:null,next:0,step:0,E:0.375, // one eighth note at 80 bpm
+  CH:[[57,60,64,67],[53,57,60,64],[52,55,60,64],[55,59,62,69]], // Am7, Fmaj7, C/E, G(add9): two bars each
+  hz:m=>440*Math.pow(2,(m-69)/12),
+  start(){const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+    if(!this.ctx){const c=this.ctx=new C();this.master=c.createGain();this.master.gain.value=0;
+      const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2400;
+      const dl=c.createDelay(1);dl.delayTime.value=this.E*2;const fb=c.createGain();fb.gain.value=.3;const wet=c.createGain();wet.gain.value=.22;
+      this.bus=c.createGain();this.bus.connect(lp);lp.connect(this.master);this.bus.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(wet);wet.connect(this.master);
+      this.master.connect(c.destination)}
+    const c=this.ctx,t=c.currentTime;c.resume();this.on=true;
+    this.master.gain.cancelScheduledValues(t);this.master.gain.setValueAtTime(this.master.gain.value,t);this.master.gain.linearRampToValueAtTime(1.6,t+2.5);
+    this.next=Math.max(this.next,t+.1);clearInterval(this.timer);this.timer=setInterval(()=>this.tick(),100)},
+  stop(){if(!this.ctx)return;this.on=false;const c=this.ctx,t=c.currentTime;clearInterval(this.timer);
+    this.master.gain.cancelScheduledValues(t);this.master.gain.setValueAtTime(this.master.gain.value,t);this.master.gain.linearRampToValueAtTime(0,t+.8);
+    setTimeout(()=>{if(!this.on)c.suspend()},900)},
+  tone(m,t,dur,type,vol,att){const c=this.ctx,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.value=this.hz(m);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+att);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(this.bus);o.start(t);o.stop(t+dur+.05)},
+  tick(){if(!this.on)return;const c=this.ctx;while(this.next<c.currentTime+.4){this.play(this.next,this.step);this.next+=this.E;this.step++}},
+  play(t,k){const ch=this.CH[Math.floor(k/16)%this.CH.length],pos=k%16;
+    if(pos===0){ch.forEach(m=>this.tone(m,t,this.E*16+.6,'triangle',.04,1.6));this.tone(ch[0]-12,t,this.E*16,'sine',.07,.8)} // soft pad + low root
+    const PAT=[0,2,1,3,2,-1,3,1,0,2,-1,3,1,2,3,-1],i=PAT[pos];
+    if(i>=0&&Math.random()<.8)this.tone(ch[i]+12+(Math.random()<.15?12:0),t,1.3,'sine',.062,.01)}}; // gentle arpeggio, a little random
+addEventListener('pointerdown',()=>{if(musicPref&&!Music.on)Music.start()},{once:false}); // browsers only allow sound after a click
+const bar=()=>`<div class="top"><button class="btn" data-a="home">Menu</button><b>Dose</b><button class="btn" data-a="rules">How to play</button>${musicBtn()}${themeBtn()}</div>`;
 function modal(h){$('#mbox').innerHTML=h;$('#modal').classList.add('on')}
 function closeModal(){$('#modal').classList.remove('on')}
 
@@ -390,7 +418,7 @@ function showStats(){screen='stats';const m=loadStats().m;
   const row=(label,a)=>`<tr><td><b>${label}</b></td><td>${a.n}</td><td>${a.w}${a.sh?` <span class="muted">(${a.sh} shared)</span>`:''}</td><td><b>${a.rate}</b></td><td class="muted">${a.chance}</td></tr>`;
   const head='<tr><th></th><th>Matches</th><th>Wins</th><th>Win rate</th><th>Chance rate</th></tr>';
   const byN=[...new Set(m.map(r=>r.n))].sort((a,b)=>a-b);
-  app().innerHTML=`<div class="top"><button class="btn" data-a="home">Menu</button><b>Dose</b>${themeBtn()}</div><div class="wrap rules"><h2>Stats</h2>
+  app().innerHTML=`<div class="top"><button class="btn" data-a="home">Menu</button><b>Dose</b>${musicBtn()}${themeBtn()}</div><div class="wrap rules"><h2>Stats</h2>
    <div class="tiles"><div><span>Matches</span><b>${all.n}</b></div><div><span>Wins</span><b>${all.w}</b></div><div><span>Win rate</span><b>${all.rate}</b></div><div><span>Chance rate</span><b>${all.chance}</b></div></div>
    <p class="muted">Chance rate is the win rate you would expect from luck alone for the same matches (1 in 2 for a 2-player match, 1 in 4 for a 4-player match, and so on). A shared win counts as a win.</p>
    <h3>By cell type</h3><table>${head}${FKEYS.map(k=>row(FATES[k].n,agg(m.filter(r=>r.f===k)))).join('')}</table>
@@ -415,7 +443,7 @@ function downloadStats(){const d=statsData(),a=document.createElement('a');a.hre
 
 /* ----------------------------------------------------------------- screens */
 function showHome(){screen='home';clearTimeout(aiT);closeModal();
-  app().innerHTML=`<div style="position:fixed;top:12px;right:14px;z-index:2">${themeBtn()}</div><canvas id="bgc"></canvas><div class="home"><div class="hero">
+  app().innerHTML=`<div style="position:fixed;top:12px;right:14px;z-index:2;display:flex;gap:6px">${musicBtn()}${themeBtn()}</div><canvas id="bgc"></canvas><div class="home"><div class="hero">
   <div class="eyebrow">A push-your-luck game about gene expression</div>
   <h1 class="logo">Dose</h1>
   <div class="hm"><div class="hm-bar"><div class="hm-w"><span>window</span></div><div class="hm-t"><span>toxic</span></div><div class="hm-v" id="hmv"><i id="hmc"></i></div></div><div class="hm-s" id="hms">off</div></div>
@@ -493,7 +521,7 @@ function rulesHTML(){
    <li>Activator levels in a real cell are set by signals and the cell's history, not by a random deck, and cells do not compete with each other for points.</li></ul></div>`}
 let rulesBack='home';
 function showRules(){if(screen!=='rules')rulesBack=screen==='game'?'game':'home';screen='rules';
-  app().innerHTML=`<div class="top"><button class="btn" data-a="${rulesBack==='game'?'resume':'home'}">${rulesBack==='game'?'Back to game':'Menu'}</button><b>Dose</b>${themeBtn()}</div>`+rulesHTML()}
+  app().innerHTML=`<div class="top"><button class="btn" data-a="${rulesBack==='game'?'resume':'home'}">${rulesBack==='game'?'Back to game':'Menu'}</button><b>Dose</b>${musicBtn()}${themeBtn()}</div>`+rulesHTML()}
 const CELLC={RBC:'#e0605a',MK:'#a77be0',MAC:'#e2a23e',NEU:'#7fa6dd',B:'#3fb489',PLASMA:'#2aa7a7',NK:'#e070a8',MAST:'#c98b55',DC:'#6d8cf0',T:'#4fb4e6'};
 function cellIcon(k,sz=34){const c=CELLC[k],r=15;let nuc='',extra='';
   if(k==='NEU')nuc=`<circle cx="13" cy="16" r="4.2"/><circle cx="20" cy="14" r="4.2"/><circle cx="21" cy="21" r="4.2"/>`;
@@ -683,6 +711,8 @@ document.addEventListener('change',e=>{const lf=e.target.closest('[data-lobbyfat
 document.addEventListener('keydown',e=>{const rn=e.target.closest&&e.target.closest('[data-rn]');if(rn&&e.key==='Enter'){const b=document.querySelector(`[data-a="rename"][data-k="${rn.dataset.rn}"]`);if(b)b.click()}});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a;
   switch(a){
+  case 'music':{musicPref=!musicPref;try{localStorage.setItem('dose-music',musicPref?'1':'0')}catch(_){}if(musicPref)Music.start();else Music.stop();
+    document.querySelectorAll('[data-a=music]').forEach(b=>{b.innerHTML=musicPref?NOTE:NOTE_OFF;b.title=b.ariaLabel='Music '+(musicPref?'on':'off')});break}
   case 'theme':{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('obd-theme',d.dataset.theme)}catch(_){}t.innerHTML=d.dataset.theme==='dark'?MOON:SUN;break}
   case 'home':clearTimeout(aiT);closeModal();if(mode==='online')leave();else showHome();break;
   case 'online':showOnline();break;case 'create':create();break;case 'join':join();break;case 'netgo':netGo();break;
