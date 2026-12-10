@@ -80,6 +80,8 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 .pl .name{font-weight:700}
 .tag{font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--panel2);border:1px solid var(--line)}
 .tag.ok{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tag.warn{background:color-mix(in srgb,var(--gold) 25%,transparent);border-color:var(--gold);color:var(--ink)}
+.alert{border:2px solid var(--gold);background:color-mix(in srgb,var(--gold) 13%,var(--panel));border-radius:10px;padding:9px 13px;margin:0 0 10px;font-size:15px}
 .tag.bad{background:var(--warn);color:#fff;border-color:var(--warn)}
 .meter{position:relative;height:30px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);margin-top:8px;overflow:hidden}
 .meter .w{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--acc) 35%,transparent);border-left:2px solid var(--acc);border-right:2px solid var(--acc)}
@@ -199,7 +201,7 @@ function rescue(choice){ // choice: 'rep' | 'undo' | 'accept'
   }
   H().rescue=null;AFTER[R.after]();
 }
-const AFTER={next:()=>endTurn(),halt:()=>{const t=H().haltT;delete H().haltT;if(t!==undefined&&!H().st[t].tox){H().st[t].stop=true;log(`${nm(t)} is halted at ${H().st[t].lv}.`)}endTurn()}}; // stored by name so the state stays plain JSON
+const AFTER={next:()=>endTurn(),halt:()=>{const t=H().haltT,by=H().haltI;delete H().haltT;delete H().haltI;if(t!==undefined&&!H().st[t].tox){H().st[t].stop=true;H().st[t].haltBy=by;log(`${nm(t)} is halted at ${H().st[t].lv} by ${nm(by)} (NK cell).`)}endTurn()}}; // stored by name so the state stays plain JSON
 function nextTurn(){
   const n=S.pl.length;H().st.forEach(s=>{s.peek=null;s.sample=null;s.dcd=false});
   if(!S.pl.some((_,i)=>active(i)))return endHand();
@@ -217,7 +219,11 @@ function endTurn(){if(S.sim&&H().q){H().tok=(H().tok||0)+1;return resolveNext()}
 function resolveNext(){const h=H();
   while(h.q&&h.q.length){
     if(h.rescue||h.choice)return;
-    const i=h.q.shift(),c=h.pend[i];if(!active(i))continue;
+    const i=h.q.shift(),c=h.pend[i];
+    if(!active(i)){const s=h.st[i],what=c.a==='draw'?'Draw':c.a==='stop'?'Stop':c.a==='rep'?(S.pl[i].f==='NEU'?'HDAC':'miRNA'):FATES[S.pl[i].f].ab;
+      if(s.haltBy!==undefined&&!s.tox)log(`${nm(i)}'s ${what} was cancelled: halted by ${nm(s.haltBy)} (NK cell).`);
+      else if(s.tox)log(`${nm(i)}'s ${what} was cancelled: already toxic.`);
+      continue}
     h.turn=i;const tok=h.tok||0;act(i,c.a,c.x==null?undefined:c.x);
     if(h.rescue||h.choice)return;      // waiting for a decision; it continues the round afterwards
     if((h.tok||0)!==tok)return;        // the action ended the turn and already resolved the rest
@@ -252,7 +258,7 @@ function act(i,a,target){
     if(f==='T'){st.uses--;log(`${nm(i)} waits.`);endTurn();return}
     if(f==='PLASMA'){st.uses--;st.prev=st.lv;st.lv+=3;st.last='Steady +3';log(`${nm(i)} uses Steady output: +3 → ${st.lv}.`);
       if(st.lv>g.hi){const canRep=st.rep>0;if(canRep){H().rescue={i,after:'next'};return}st.tox=true;log(`${nm(i)} is over ${g.hi}: too much product, toxic, out of this hand.`)}endTurn();return}
-    if(f==='NK'&&target!==undefined&&target!==i&&active(target)){st.uses--;log(`${nm(i)} uses Halt on ${nm(target)}: one last card, then they must stop.`);H().haltT=target;give(target,draw(i),' (last card before Halt)','halt');return}
+    if(f==='NK'&&target!==undefined&&target!==i&&active(target)){st.uses--;log(`${nm(i)} uses Halt on ${nm(target)}: one last card, then they must stop.`);H().haltT=target;H().haltI=i;give(target,draw(i),' (last card before Halt)','halt');return}
     if(f==='MAST'&&S.pl.some((_,j)=>j!==i&&active(j))){st.uses--;S.pl.forEach((_,j)=>{if(j!==i&&active(j)){const s2=H().st[j];s2.lv=Math.max(0,s2.lv-3)}});log(`${nm(i)} uses Release: every rival still drawing goes down 3.`);endTurn();return}
     if(f==='DC'&&!st.sample&&!st.dcd){st.dcd=true;st.uses--;const d=DK(i);if(d.length<2)d.unshift(...newDeck());st.sample=[d[d.length-1],d[d.length-2]];log(`${nm(i)} samples the next 2 cards.`);return}
     if(f==='B'&&st.last&&!/undone/.test(st.last)){st.uses--;st.lv=st.prev;st.last+=' (undone)';log(`${nm(i)} uses Undo: back to ${st.lv}.`);return}
@@ -482,7 +488,7 @@ function render(){
   uiSeat=t;
   const waiting=sim?S.pl.filter((_,j)=>active(j)&&!H().pend[j]).map(p=>p.name):[];
   const cur=t>=0?S.pl[t]:null,st=t>=0?H().st[t]:null,wt=t>=0?W(t):null;
-  const status=i=>{const s=H().st[i],w=W(i);if(s.tox)return '<span class="tag bad">Toxic, out</span>';if(s.stop)return `<span class="tag ${s.lv>=w.lo?'ok':''}">Stopped${s.lv<w.lo?' (too low)':''}</span>`;
+  const status=i=>{const s=H().st[i],w=W(i);if(s.tox)return '<span class="tag bad">Toxic, out</span>';if(s.stop)return s.haltBy!==undefined?`<span class="tag warn">Halted by ${esc(S.pl[s.haltBy].name)} (NK)${s.lv<w.lo?', too low':''}</span>`:`<span class="tag ${s.lv>=w.lo?'ok':''}">Stopped${s.lv<w.lo?' (too low)':''}</span>`;
     return s.lv>=w.lo?'<span class="tag ok">In the window</span>':''};
   const tgtOK=i=>pending&&(pending.kind==='rep'?(i===pending.by||active(i)):(i!==pending.by&&active(i)));
   const pls=S.pl.map((p,i)=>{const s=H().st[i],f=FATES[p.f],w=W(i);
@@ -511,7 +517,8 @@ function render(){
       }
     }else msg=sim?`Waiting for: <b>${waiting.map(esc).join(', ')}</b>`:`${esc(cur.name)}${cur.h?"'s turn":' is thinking...'}`;
   }
-  const view=mode==='online'&&me>=0?me:(t>=0?t:H().turn),vw=W(view);
+  const hum=S.pl.map((p,j)=>p.h?j:-1).filter(j=>j>=0);
+  const view=mode==='online'&&me>=0?me:(t>=0?t:hum.length===1?hum[0]:H().turn),vw=W(view);
   const hasAI=S.pl.some(p=>!p.h),canSpeed=hasAI&&(mode==='local'||(room&&room.host===uid));
   app().innerHTML=bar()+`<div class="wrap">
    <div class="box"><div class="steps"><div><b>1. Gene</b>Open chromatin in its home cell: low, wide window. Closed in every other cell: high, narrow window.</div>${sim?'<div><b>2. Everyone picks at once</b>Draw, stop or play a card. Picks are revealed together, in turn order.</div>':'<div><b>2. Your turn</b>Draw an activator (TF +1 to +6), or stop.</div>'}<div><b>3. Score</b>Inside your window and closest to its top wins ${g.p} points. Ties all score.</div><div><b>4. Over your window</b>Toxic: out. miRNA -3 can save you.</div></div></div>
@@ -519,6 +526,7 @@ function render(){
      <div class="gwin"><div><span class="tag open">Open</span> in the <b>${esc(homeName(g))}</b> ${cellIcon(g.home,22)}: window <b>${g.lo} to ${g.hi}</b></div><div><span class="tag shut">Closed</span> in every other cell: window <b>${g.hi+CLOSED_UP} to ${g.hi+CLOSED_UP+CLOSED_W}</b></div></div>
      <div class="muted gdesc">${esc(g.d)} Master TFs in its home cell: <b style="color:var(--ink)">${esc(g.tf)}</b>.</div></div>
      ${(()=>{const vs=H().st[view];return dnaSVG(g,vw.open,vs.lv,!vs.tox&&vs.lv>=vw.lo&&vs.lv<=vw.hi)})()}<div class="muted" style="font-size:12.5px;margin-top:-2px">Diagram shows ${esc(S.pl[view].name)} (${esc(FATES[S.pl[view].f].n)}): ${vw.open?'open chromatin, so activators reach the enhancer and promoter.':'the enhancer and promoter are wrapped around histones, so it takes far more activator to turn the gene on.'}</div></div>
+   ${S.pl.map((p,i)=>{const s=H().st[i];return mine(i)&&s.stop&&s.haltBy!==undefined&&!S.summary?`<div class="alert"><b>${esc(p.name)}</b> was halted by <b>${esc(S.pl[s.haltBy].name)}</b> (NK cell): one last card${s.last?` (${esc(s.last)})`:''}, then a forced stop at <b>${s.lv}</b>. ${s.lv>=W(i).lo?'Still inside the window.':'Below the window: the gene stays off.'}</div>`:''}).join('')}
    <div class="actions"><span class="msg">${msg}</span>${btns}</div>${sim&&waiting.length&&t>=0&&!R&&!C?`<div class="muted" style="margin:-6px 0 8px;font-size:13.5px">Waiting for: <b style="color:var(--ink)">${waiting.map(esc).join(', ')}</b></div>`:''}${(()=>{const i=R?R.i:C?C.i:t;if(!mine(i)||S.summary)return '';const f=FATES[S.pl[i].f];return `<div class="muted" style="margin:-4px 0 10px;font-size:13.5px"><b style="color:var(--ink)">${f.ab}:</b> ${esc(f.d)} · <b style="color:var(--ink)">${S.pl[i].f==='NEU'?'HDAC -5':'miRNA -3'}:</b> lower yourself or a rival who is still drawing; can save you right after you go over.</div>`})()}
    ${canSpeed?`<div class="muted" style="margin:0 0 8px;font-size:13.5px">Computer speed ${speedSel()}</div>`:''}<div class="players">${pls}</div>
    <div class="log">${S.log.slice(0,10).map((l,k)=>`<div class="${k?'':'new'}">${esc(l)}</div>`).join('')}</div></div>`;
