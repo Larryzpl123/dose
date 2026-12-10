@@ -50,7 +50,7 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 .steps div{background:var(--panel2);border-radius:9px;padding:8px 10px;font-size:13.5px}
 .steps b{display:block}
 @media (max-width:760px){.steps{grid-template-columns:1fr 1fr}}
-.seatrow{display:grid;grid-template-columns:90px 140px 1fr;gap:10px;align-items:center;margin:6px 0}
+.seatrow{display:grid;grid-template-columns:110px 110px 1fr;gap:10px;align-items:center;margin:6px 0}
 .gene{border:2px solid var(--gold);border-radius:14px;background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 9%,var(--panel)),var(--panel));padding:12px 16px 10px;margin-bottom:12px}
 .gtop{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 .gwin{display:grid;gap:5px;font-size:14.5px}.gwin .cico{vertical-align:middle}
@@ -58,6 +58,16 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 .dna{width:100%;max-width:760px;height:auto;display:block;margin:8px 0 2px}
 .bindin{animation:bind .35s ease-out both}@keyframes bind{from{transform:translateY(-10px);opacity:0}to{transform:none;opacity:1}}
 .cico{flex:none}
+.av{vertical-align:middle}
+.btn.sm{padding:3px 10px;font-size:12.5px;border-radius:7px}
+.cpick{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.cbtn{background:var(--panel2);border:1.5px solid var(--line);border-radius:9px;padding:3px;line-height:0;cursor:pointer}
+.cbtn:hover{border-color:var(--acc)}
+.cbtn.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--glow);background:color-mix(in srgb,var(--acc) 14%,var(--panel2))}
+.cpname{font-weight:700;margin-left:6px;font-size:14px}
+.lseat{max-width:600px;margin:6px auto;text-align:left}
+.lrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.nmin{font:inherit;font-weight:700;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px;width:170px}
 .rules td .cico{vertical-align:middle;margin-right:4px}
 .rules td:first-child{white-space:nowrap}
 .mrna{animation:mr 1.2s ease-in-out infinite alternate}@keyframes mr{from{transform:translateY(0);opacity:.55}to{transform:translateY(-4px);opacity:1}}
@@ -148,6 +158,13 @@ const FATES={
 };
 const FKEYS=Object.keys(FATES);
 const speedSel=()=>`<select data-speed>${[['normal','Normal'],['fast','Fast'],['instant','Instant']].map(([v,l])=>`<option value="${v}" ${aiSpeed===v?'selected':''}>${l}</option>`).join('')}</select>`;
+const AV=(robot,sz=22)=>`<svg class="cico av" width="${sz}" height="${sz}" viewBox="0 0 24 24" aria-label="${robot?'robot':'person'}"><circle cx="12" cy="12" r="11" fill="var(--panel2)" stroke="var(--muted)" stroke-width="1.3"/>${robot
+  ?'<path d="M12 7.6V5.4" stroke="var(--muted)" stroke-width="1.5"/><circle cx="12" cy="4.9" r="1.3" fill="var(--muted)"/><rect x="6.3" y="7.6" width="11.4" height="9.2" rx="2.3" fill="var(--muted)"/><circle cx="9.6" cy="11.8" r="1.5" fill="var(--panel2)"/><circle cx="14.4" cy="11.8" r="1.5" fill="var(--panel2)"/><path d="M9.6 14.6h4.8" stroke="var(--panel2)" stroke-width="1.3" stroke-linecap="round"/>'
+  :'<circle cx="12" cy="9.3" r="3.7" fill="var(--muted)"/><path d="M5.3 19.3c1.3-3.4 3.9-5 6.7-5s5.4 1.6 6.7 5" fill="var(--muted)"/>'}</svg>`;
+const cellPick=(cur,ctx,extra='')=>`<div class="cpick" data-ctx="${ctx}" ${extra}>${FKEYS.map(k=>`<button class="cbtn ${k===cur?'on':''}" data-a="pickcell" data-v="${k}" title="${FATES[k].n}" aria-label="${FATES[k].n}">${cellIcon(k,28)}</button>`).join('')}<span class="cpname">${FATES[cur].n}</span></div>`;
+const robotName=(n,k)=>{const b=String(n||'').replace(/^\s*robot\b\s*/i,'').trim().slice(0,14);return 'Robot '+(b||String(+k+1))}; // robots are always "Robot ..."
+function uniqName(r,name,selfK){const taken=new Set(seatsOf(r).filter(x=>String(x.k)!==String(selfK)).map(x=>x.name.toLowerCase()));if(!taken.has(name.toLowerCase()))return name;
+  for(let n=2;n<100;n++){const c=`${name} ${n}`;if(!taken.has(c.toLowerCase()))return c}return name} // a taken name gets " 2", " 3", ...
 const perMatch=u=>u>=99?'once per turn':`${u} per match`;
 function newDeck(){const d=[];for(let v=1;v<=6;v++)for(let i=0;i<5;i++)d.push(v);return shuffle(d)} // TF +1..+6, 5 of each
 
@@ -156,7 +173,7 @@ let S=null,screen='home',aiT=null,pending=null,mode='local',me=-1,uiSeat=-1; // 
 let setup={n:2,sim:false,seats:[{h:true,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'NEU'},{h:false,f:'T'},{h:false,f:'B'},{h:false,f:'MK'},{h:false,f:'PLASMA'},{h:false,f:'NK'},{h:false,f:'MAST'},{h:false,f:'DC'}]};
 
 function startMatch(){
-  const pl=setup.seats.slice(0,setup.n).map((s,i)=>({name:s.h?`Player ${i+1}`:`Computer ${i+1}`,h:s.h,f:s.f,score:0,mir:s.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[s.f].uses}));
+  const pl=setup.seats.slice(0,setup.n).map((s,i)=>({name:s.h?`Player ${i+1}`:`Robot ${i+1}`,h:s.h,f:s.f,score:0,mir:s.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[s.f].uses}));
   mode='local';me=-1;
   S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),sim:!!setup.sim,pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};
   screen='game';pending=null;newHand();render();kick();
@@ -167,7 +184,8 @@ function peekTop(i){const d=DK(i);return d[d.length-1]}
 function newHand(){
   S.starter=(S.starter+1)%S.pl.length;pending=null;S.summary=null;S.handNo++; // starting player rotates: 1234, 2341, 3412...
   S.hand={gene:pick(GENES),turn:S.starter,turn0:S.starter,rescue:null,choice:null,pend:{},q:null,round:0,
-    st:S.pl.map(p=>({lv:0,prev:0,stop:false,tox:false,rep:p.mir,uses:p.uses,last:null,peek:null,sample:null}))}; // cards and abilities come from the match-long pools
+    st:S.pl.map(p=>({lv:0,prev:0,stop:!!p.kicked,tox:false,rep:p.mir,uses:p.uses,last:null,peek:null,sample:null}))}; // cards and abilities come from the match-long pools
+  if(!active(S.hand.turn)){const n=S.pl.length;for(let k=1;k<=n;k++){const q=(S.hand.turn+k)%n;if(active(q)){S.hand.turn=q;break}}}
   {const g=S.hand.gene;log(`New gene: ${g.n}. Open chromatin in the ${homeName(g)} (window ${g.lo} to ${g.hi}); closed in every other cell (window ${g.hi+CLOSED_UP} to ${g.hi+CLOSED_UP+CLOSED_W}). ${S.pl[S.hand.turn].name} starts.`)}
 }
 function log(m){S.log.unshift(m);if(S.log.length>80)S.log.pop()}
@@ -269,15 +287,28 @@ function endHand(){
   const g=G(),ws=S.pl.map((_,i)=>W(i)),inW=S.pl.map((_,i)=>{const s=H().st[i];return !s.tox&&s.lv>=ws[i].lo&&s.lv<=ws[i].hi});
   const gap=i=>ws[i].hi-H().st[i].lv,best=Math.min(99,...S.pl.map((_,i)=>inW[i]?gap(i):99));
   const rows=S.pl.map((p,i)=>{const s=H().st[i],win=inW[i]&&gap(i)===best,pts=win?g.p:0;p.score+=pts;
-    return {name:p.name,cell:FATES[p.f].n,open:ws[i].open,lo:ws[i].lo,hi:ws[i].hi,lv:s.lv,res:s.tox?'Toxic (went over)':!inW[i]?'Too low (gene stays off)':win?(gap(i)===0?'At the top of the window':`${gap(i)} below the top: closest`):`${gap(i)} below the top`,pts,total:p.score}});
+    return {name:p.name,cell:FATES[p.f].n,open:ws[i].open,lo:ws[i].lo,hi:ws[i].hi,lv:s.lv,res:p.kicked?'Voted out':s.tox?'Toxic (went over)':!inW[i]?'Too low (gene stays off)':win?(gap(i)===0?'At the top of the window':`${gap(i)} below the top: closest`):`${gap(i)} below the top`,pts,total:p.score}});
   S.pl.forEach((p,i)=>{p.mir=H().st[i].rep;p.uses=H().st[i].uses}); // whatever was spent is gone for the rest of the match
   log(`Hand over. ${rows.map(r=>`${r.name} +${r.pts}`).join(', ')}.`);
-  const top=Math.max(...S.pl.map(p=>p.score)),leaders=S.pl.filter(p=>p.score===top);
+  const live=S.pl.filter(p=>!p.kicked),top=Math.max(...live.map(p=>p.score)),leaders=live.filter(p=>p.score===top);
   let end='';if(top>=GOAL){S.over=true;end=leaders.length===1?`${leaders[0].name} wins with ${top} points.`:`${leaders.map(p=>p.name).join(' and ')} share the win with ${top} points.`;log(end)}
   S.summary={gene:g.n,home:homeName(g),rows,end};
 }
+const votesNeeded=t=>Math.floor(S.pl.filter((p,j)=>p.h&&!p.kicked&&j!==t).length/2)+1; // more than half of the other people still playing
+function kickSeat(t){const p=S.pl[t];p.kicked=true;if(S.votes){delete S.votes[t];Object.values(S.votes).forEach(v=>{const a=v.indexOf(t);if(a>=0)v.splice(a,1)})}
+  log(`${p.name} was voted out of the game.`);
+  if(S.over||S.summary||!S.hand)return;
+  const h=H(),st=h.st[t];
+  if(h.rescue&&h.rescue.i===t){const R=h.rescue;h.rescue=null;st.stop=true;AFTER[R.after]();return}
+  if(h.choice&&h.choice.i===t){h.choice=null;st.stop=true;endTurn();return}
+  if(!st.tox)st.stop=true;
+  if(S.sim){if(choosing()){delete h.pend[t];if(!S.pl.some((_,j)=>active(j)))endHand();else if(S.pl.every((_,j)=>!active(j)||h.pend[j]))startRound()}}
+  else if(h.turn===t)nextTurn()}
 function doAction(i,a,x){ // single entry point for every player action (used locally and online)
   if(!S)return false;
+  if(a==='vote'){const t=x;if(S.over||!S.pl[i]||!S.pl[i].h||S.pl[i].kicked||t===i||!S.pl[t]||!S.pl[t].h||S.pl[t].kicked)return false;
+    S.votes=S.votes||{};const v=S.votes[t]=S.votes[t]||[],at=v.indexOf(i);if(at>=0)v.splice(at,1);else v.push(i);
+    if(v.length>=votesNeeded(t))kickSeat(t);return true}
   if(a==='next'){if(!S.summary||S.over)return false;newHand();return true}
   if(S.summary||S.over)return false;
   const R=H().rescue,C=H().choice;
@@ -349,8 +380,8 @@ function saveStats(o){try{localStorage.setItem(STATS_KEY,JSON.stringify(o))}catc
 function recordIfOver(){ // one record per finished match, for the one person playing on this screen
   if(!S||!S.over||!S.mid)return;
   let i=-1;if(mode==='online')i=me;else{const hs=S.pl.map((p,j)=>p.h?j:-1).filter(j=>j>=0);if(hs.length===1)i=hs[0]}
-  if(i<0||!S.pl[i])return;const o=loadStats();if(o.m.some(r=>r.id===S.mid))return;
-  const top=Math.max(...S.pl.map(p=>p.score)),lead=S.pl.filter(p=>p.score===top).length,mine=S.pl[i].score===top;
+  if(i<0||!S.pl[i]||S.pl[i].kicked)return;const o=loadStats();if(o.m.some(r=>r.id===S.mid))return;
+  const live=S.pl.filter(p=>!p.kicked),top=Math.max(...live.map(p=>p.score)),lead=live.filter(p=>p.score===top).length,mine=S.pl[i].score===top;
   o.m.push({id:S.mid,t:Date.now(),f:S.pl[i].f,n:S.pl.length,w:mine?(lead>1?2:1):0,md:mode==='online'?'online':'ai',pts:S.pl[i].score});saveStats(o)}
 function showStats(){screen='stats';const m=loadStats().m;
   const pct=(a,b)=>b?Math.round(a/b*100)+'%':'-';
@@ -363,10 +394,24 @@ function showStats(){screen='stats';const m=loadStats().m;
    <div class="tiles"><div><span>Matches</span><b>${all.n}</b></div><div><span>Wins</span><b>${all.w}</b></div><div><span>Win rate</span><b>${all.rate}</b></div><div><span>Chance rate</span><b>${all.chance}</b></div></div>
    <p class="muted">Chance rate is the win rate you would expect from luck alone for the same matches (1 in 2 for a 2-player match, 1 in 4 for a 4-player match, and so on). A shared win counts as a win.</p>
    <h3>By cell type</h3><table>${head}${FKEYS.map(k=>row(FATES[k].n,agg(m.filter(r=>r.f===k)))).join('')}</table>
-   <h3>By mode</h3><table>${head}${row('Against computers',agg(m.filter(r=>r.md==='ai')))}${row('Online',agg(m.filter(r=>r.md==='online')))}</table>
+   <h3>By mode</h3><table>${head}${row('Against robots',agg(m.filter(r=>r.md==='ai')))}${row('Online',agg(m.filter(r=>r.md==='online')))}</table>
    ${byN.length?`<h3>By number of players</h3><table>${head}${byN.map(n=>row(n+' players',agg(m.filter(r=>r.n===n)))).join('')}</table>`:''}
-   <p class="muted">Saved in this browser only. Counted: finished matches with one person on this screen (against computers, or online). Matches where 2 or more people share this computer are not counted.</p>
-   <button class="btn warn" data-a="resetstats">Reset stats</button></div>`}
+   <p class="muted">Saved in this browser only. Counted: finished matches with one person on this screen (against robots, or online). Matches where 2 or more people share this computer are not counted.</p>
+   <div class="actions"><button class="btn" data-a="copystats" ${m.length?'':'disabled'}>Copy summary</button><button class="btn" data-a="dlstats" ${m.length?'':'disabled'}>Download JSON</button><span style="flex:1"></span><button class="btn warn" data-a="resetstats">Reset stats</button></div></div>`}
+function statsData(){const m=loadStats().m,pct=(a,b)=>b?Math.round(a/b*100):null;
+  const agg=l=>{const n=l.length,w=l.filter(r=>r.w).length;return {matches:n,wins:w,sharedWins:l.filter(r=>r.w===2).length,winRate:pct(w,n),chanceRate:n?Math.round(l.reduce((s,r)=>s+1/r.n,0)/n*100):null}};
+  return {game:'Dose',exported:new Date().toISOString(),overall:agg(m),
+    byCell:Object.fromEntries(FKEYS.map(k=>[FATES[k].n,agg(m.filter(r=>r.f===k))]).filter(([,a])=>a.matches)),
+    byMode:{'against robots':agg(m.filter(r=>r.md==='ai')),online:agg(m.filter(r=>r.md==='online'))},
+    byPlayers:Object.fromEntries([...new Set(m.map(r=>r.n))].sort((a,b)=>a-b).map(n=>[n,agg(m.filter(r=>r.n===n))])),
+    matches:m.map(r=>({date:new Date(r.t).toISOString(),cell:FATES[r.f]?FATES[r.f].n:r.f,players:r.n,mode:r.md==='online'?'online':'against robots',result:r.w===2?'shared win':r.w?'win':'loss',points:r.pts}))}}
+function copyStats(btn){const d=statsData(),o=d.overall,line=(name,a)=>`${name}: ${a.matches} match${a.matches===1?'':'es'}, ${a.wins} win${a.wins===1?'':'s'} (${a.winRate}%, chance ${a.chanceRate}%)`;
+  const txt=[`Dose stats (${d.exported.slice(0,10)})`,line('Overall',o),'',...Object.entries(d.byCell).map(([n,a])=>line(n,a))].join('\n');
+  const done=ok=>{btn.textContent=ok?'Copied':'Copy failed';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy summary'},1500)};
+  const fallback=()=>{const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();done(ok)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>done(true),fallback);else fallback()}
+function downloadStats(){const d=statsData(),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));
+  a.download=`dose-stats-${d.exported.slice(0,10)}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 
 /* ----------------------------------------------------------------- screens */
 function showHome(){screen='home';clearTimeout(aiT);closeModal();
@@ -406,10 +451,10 @@ function showSetup(){screen='setup';
    <div style="margin-bottom:8px">How many players? ${[2,3,4,5,6,7,8,9,10].map(n=>`<button class="btn ${setup.n===n?'pri':''}" data-a="num" data-v="${n}">${n}</button>`).join(' ')}</div>
    <div style="margin-bottom:8px">Turns: <button class="btn ${setup.sim?'':'pri'}" data-a="sim" data-v="0">One at a time</button> <button class="btn ${setup.sim?'pri':''}" data-a="sim" data-v="1">Everyone at once</button></div>
    <div class="muted" style="margin:-2px 0 10px;font-size:13.5px">${setup.sim?'Everyone picks Draw, Stop or a card at the same time each round; picks are revealed together. Much faster with many players. Each player draws from their own deck.':'Players take turns one by one and see every move.'}</div>
-   <div style="margin-bottom:10px">Computer speed ${speedSel()}</div>
-   ${setup.seats.slice(0,setup.n).map((s,i)=>`<div class="seatrow"><b>Seat ${i+1}</b>
-     <select data-seat="${i}" data-k="h"><option value="1" ${s.h?'selected':''}>Person</option><option value="0" ${s.h?'':'selected'}>Computer</option></select>
-     <select data-seat="${i}" data-k="f">${FKEYS.map(k=>`<option value="${k}" ${s.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select></div>
+   <div style="margin-bottom:10px">Robot speed ${speedSel()}</div>
+   ${setup.seats.slice(0,setup.n).map((s,i)=>`<div class="seatrow"><b>${AV(!s.h,20)} Seat ${i+1}</b>
+     <select data-seat="${i}" data-k="h"><option value="1" ${s.h?'selected':''}>Person</option><option value="0" ${s.h?'':'selected'}>Robot</option></select>
+     ${cellPick(s.f,'seat',`data-i="${i}"`)}</div>
      <div class="muted" style="margin:-2px 0 10px 110px;font-size:13.5px"><b style="color:var(--ink)">${FATES[s.f].ab}${FATES[s.f].uses?` (${perMatch(FATES[s.f].uses)})`:''}:</b> ${esc(FATES[s.f].d)}</div>`).join('')}
    <p class="muted">People share this computer and take turns. Cell types can repeat.</p>
    <button class="btn pri" data-a="start">Start</button></div></div>`}
@@ -491,9 +536,11 @@ function render(){
   const status=i=>{const s=H().st[i],w=W(i);if(s.tox)return '<span class="tag bad">Toxic, out</span>';if(s.stop)return s.haltBy!==undefined?`<span class="tag warn">Halted by ${esc(S.pl[s.haltBy].name)} (NK)${s.lv<w.lo?', too low':''}</span>`:`<span class="tag ${s.lv>=w.lo?'ok':''}">Stopped${s.lv<w.lo?' (too low)':''}</span>`;
     return s.lv>=w.lo?'<span class="tag ok">In the window</span>':''};
   const tgtOK=i=>pending&&(pending.kind==='rep'?(i===pending.by||active(i)):(i!==pending.by&&active(i)));
+  const voteBtn=i=>{if(mode!=='online'||me<0||!S.pl[me]||S.pl[me].kicked||i===me||!S.pl[i].h||S.pl[i].kicked||S.over)return '';
+    const v=(S.votes&&S.votes[i])||[],mine=v.includes(me);return `<button class="btn sm ${mine?'warn':''}" data-a="vote" data-i="${i}" title="Vote to remove this player from the game">${mine?'Undo kick vote':'Vote kick'}${v.length?` ${v.length}/${votesNeeded(i)}`:''}</button>`};
   const pls=S.pl.map((p,i)=>{const s=H().st[i],f=FATES[p.f],w=W(i);
     return `<div class="pl ${i===t&&active(i)&&!R?'turn':''} ${!active(i)?'out':''}" ${pending&&tgtOK(i)?`data-a="target" data-i="${i}"`:''} style="${pending&&tgtOK(i)?'cursor:pointer;box-shadow:0 0 0 3px var(--gold)':''}">
-    <div class="hd">${cellIcon(p.f)}<span class="tag">${(()=>{const k=(i-H().turn0+S.pl.length)%S.pl.length+1;return k===1?'1st · starts':k===2?'2nd':k===3?'3rd':k+'th'})()}</span><span class="name">${esc(p.name)}</span><span class="muted">${f.n}${f.uses?` · ${f.ab} ×${s.uses}`:''} · ${p.f==='NEU'?'HDAC':'miRNA'} ×${s.rep}</span><span class="tag ${w.open?'open':'shut'}">${w.open?'Open chromatin':'Closed chromatin'}</span>${status(i)}${sim&&active(i)?(H().pend[i]?'<span class="tag ok">✓ Picked</span>':'<span class="tag">Picking...</span>'):''}<span style="margin-left:auto" class="muted">Total <b style="color:var(--ink)">${p.score}</b> / ${GOAL}</span></div>
+    <div class="hd">${cellIcon(p.f)}<span class="tag">${(()=>{const k=(i-H().turn0+S.pl.length)%S.pl.length+1;return k===1?'1st · starts':k===2?'2nd':k===3?'3rd':k+'th'})()}</span>${AV(!p.h,22)}<span class="name">${esc(p.name)}</span><span class="muted">${f.n}${f.uses?` · ${f.ab} ×${s.uses}`:''} · ${p.f==='NEU'?'HDAC':'miRNA'} ×${s.rep}</span><span class="tag ${w.open?'open':'shut'}">${w.open?'Open chromatin':'Closed chromatin'}</span>${p.kicked?'<span class="tag bad">Voted out</span>':status(i)}${voteBtn(i)}${sim&&active(i)?(H().pend[i]?'<span class="tag ok">✓ Picked</span>':'<span class="tag">Picking...</span>'):''}<span style="margin-left:auto" class="muted">Total <b style="color:var(--ink)">${p.score}</b> / ${GOAL}</span></div>
     ${meter(s,w)}<div class="lastc">${s.last?'Last card: '+esc(s.last):'&nbsp;'}</div></div>`}).join('');
   let msg='',btns='';
   if(!S.over&&!modalOn){
@@ -528,7 +575,7 @@ function render(){
      ${(()=>{const vs=H().st[view];return dnaSVG(g,vw.open,vs.lv,!vs.tox&&vs.lv>=vw.lo&&vs.lv<=vw.hi)})()}<div class="muted" style="font-size:12.5px;margin-top:-2px">Diagram shows ${esc(S.pl[view].name)} (${esc(FATES[S.pl[view].f].n)}): ${vw.open?'open chromatin, so activators reach the enhancer and promoter.':'the enhancer and promoter are wrapped around histones, so it takes far more activator to turn the gene on.'}</div></div>
    ${S.pl.map((p,i)=>{const s=H().st[i];return mine(i)&&s.stop&&s.haltBy!==undefined&&!S.summary?`<div class="alert"><b>${esc(p.name)}</b> was halted by <b>${esc(S.pl[s.haltBy].name)}</b> (NK cell): one last card${s.last?` (${esc(s.last)})`:''}, then a forced stop at <b>${s.lv}</b>. ${s.lv>=W(i).lo?'Still inside the window.':'Below the window: the gene stays off.'}</div>`:''}).join('')}
    <div class="actions"><span class="msg">${msg}</span>${btns}</div>${sim&&waiting.length&&t>=0&&!R&&!C?`<div class="muted" style="margin:-6px 0 8px;font-size:13.5px">Waiting for: <b style="color:var(--ink)">${waiting.map(esc).join(', ')}</b></div>`:''}${(()=>{const i=R?R.i:C?C.i:t;if(!mine(i)||S.summary)return '';const f=FATES[S.pl[i].f];return `<div class="muted" style="margin:-4px 0 10px;font-size:13.5px"><b style="color:var(--ink)">${f.ab}:</b> ${esc(f.d)} · <b style="color:var(--ink)">${S.pl[i].f==='NEU'?'HDAC -5':'miRNA -3'}:</b> lower yourself or a rival who is still drawing; can save you right after you go over.</div>`})()}
-   ${canSpeed?`<div class="muted" style="margin:0 0 8px;font-size:13.5px">Computer speed ${speedSel()}</div>`:''}<div class="players">${pls}</div>
+   ${canSpeed?`<div class="muted" style="margin:0 0 8px;font-size:13.5px">Robot speed ${speedSel()}</div>`:''}<div class="players">${pls}</div>
    <div class="log">${S.log.slice(0,10).map((l,k)=>`<div class="${k?'':'new'}">${esc(l)}</div>`).join('')}</div></div>`;
   const sm=S.summary;
   if(sm){modal(`<h2>${esc(sm.gene)} <span class="muted" style="font-size:16px;font-weight:600">open in the ${esc(sm.home)}</span></h2><table><tr><th>Player</th><th>Cell</th><th>Chromatin</th><th>Window</th><th>Level</th><th>Result</th><th>Points</th><th>Total</th></tr>
@@ -574,12 +621,12 @@ function showOnline(){screen='online';
   app().innerHTML=bar()+`<div class="wrap"><h2>Play online</h2><div class="box">
    ${LOCALNET?'<p class="muted">Local test mode: open this page in several tabs of the same browser.</p>':''}
    <div class="seatrow"><b>Your name</b><input id="nm" maxlength="14" value="${esc(myName)}" placeholder="Name" style="font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px"><span></span></div>
-   <div class="seatrow"><b>Your cell</b><select id="fate" onchange="myFate=this.value;document.getElementById('fdesc').innerHTML=fdesc(this.value)">${FKEYS.map(k=>`<option value="${k}" ${myFate===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select><span></span></div>
+   <div class="seatrow"><b>Your cell</b>${cellPick(myFate,'form')}<span></span></div>
    <div id="fdesc" class="muted" style="margin:-2px 0 10px 100px;font-size:13.5px">${fdesc(myFate)}</div>
    <div class="actions"><button class="btn pri" data-a="create">Create room</button><input id="code" maxlength="4" placeholder="CODE" style="width:110px;text-transform:uppercase;letter-spacing:3px;text-align:center;font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px"><button class="btn" data-a="join">Join room</button></div>
    <p class="muted">2 to 10 players, each on their own device. One player creates a room and shares the 4-letter code.</p></div></div>`}
 const fdesc=k=>`<b style="color:var(--ink)">${FATES[k].ab}${FATES[k].uses?` (${perMatch(FATES[k].uses)})`:''}:</b> ${esc(FATES[k].d)}`;
-function readForm(){myName=($('#nm')?.value||'').trim()||'Player';myFate=$('#fate')?.value||myFate;try{localStorage.setItem('dose-name',myName)}catch(_){}}
+function readForm(){myName=($('#nm')?.value||'').trim()||'Player';try{localStorage.setItem('dose-name',myName)}catch(_){}}
 async function create(){readForm();if(!await netStart())return;
   const A='ABCDEFGHJKLMNPQRSTUVWXYZ';let c,k=0;do{c=Array.from({length:4},()=>A[rand(A.length)]).join('');k++}while(k<5&&await net.get(rp(c)));
   try{await net.set(rp(c),{createdAt:Date.now(),host:uid,s0:{uid,name:myName,f:myFate}})}catch(e){console.error(e);alert('The server refused. Check the database rules.');return}
@@ -587,25 +634,35 @@ async function create(){readForm();if(!await netStart())return;
 async function join(){readForm();const c=($('#code')?.value||'').trim().toUpperCase();if(c.length!==4){alert('Enter the 4-letter code.');return}
   if(!await netStart())return;
   try{await net.transact(rp(c),r=>{if(!r)return r; /* Firebase may call this first with an empty cache: return it so Firebase retries with the real data */const seats=seatsOf(r);if(seats.some(x=>x.uid===uid))return r;if(r.state||seats.length>=MAXP)return;
-    const k=Array.from({length:MAXP},(_,i)=>i).find(i=>!r['s'+i]);r['s'+k]={uid,name:myName,f:myFate};return r})}catch(e){console.error(e);alert('Could not join.');return}
+    const k=Array.from({length:MAXP},(_,i)=>i).find(i=>!r['s'+i]);r['s'+k]={uid,name:uniqName(r,myName),f:myFate};return r})}catch(e){console.error(e);alert('Could not join.');return}
   const r=await net.get(rp(c));if(!r){alert('No room with that code.');return}
   if(!seatsOf(r).some(x=>x.uid===uid)){alert(r.state?'That game has already started.':'That room is full.');return}
   enter(c)}
+function gone(msg){if(unwatch){unwatch();unwatch=null}code=null;room=null;mode='local';S=null;showHome();setTimeout(()=>alert(msg),30)}
 function enter(c){code=c;mode='online';screen='lobby';if(unwatch)unwatch();
   unwatch=net.watch(rp(c),r=>{if(code!==c)return;
     if(!r){room=null;if(screen==='lobby'||screen==='game'){alert('The room was closed.');showHome()}return}
     room=r;
-    if(r.state){S=JSON.parse(r.state);me=(r.order||[]).indexOf(uid);if(screen==='lobby')screen='game';if(screen==='game')render();kick()}
+    if(!r.state&&screen==='lobby'&&!seatsOf(r).some(x=>x.uid===uid)){gone('The host removed you from the room.');return}
+    if(r.state){S=JSON.parse(r.state);me=(r.order||[]).indexOf(uid);
+      if(me>=0&&S.pl[me]&&S.pl[me].kicked){gone('You were voted out of the game.');return}
+      {const hi=(r.order||[]).indexOf(r.host);if(hi>=0&&S.pl[hi]&&S.pl[hi].kicked){const nx=(r.order||[]).find((u,j)=>S.pl[j]&&S.pl[j].h&&!S.pl[j].kicked);if(nx===uid)net.set(rp(c)+'/host',uid).catch(e=>console.error(e))}} /* the host was voted out: the next person runs the robots */
+     if(screen==='lobby')screen='game';if(screen==='game')render();kick()}
     else if(screen==='lobby')lobby()})}
 function lobby(){if(!room)return;const host=room.host===uid,seats=seatsOf(room);
+  const ae=document.activeElement,kp=ae&&ae.dataset&&ae.dataset.rn!==undefined?{k:ae.dataset.rn,v:ae.value,a:ae.selectionStart,b:ae.selectionEnd}:null;
   app().innerHTML=bar()+`<div class="wrap" style="text-align:center"><h2>Room</h2><div style="font-size:42px;font-weight:800;letter-spacing:8px;font-family:ui-monospace,Menlo,monospace">${esc(code)}</div>
-   <p class="muted">Share this code. Others choose Play online, then Join room.</p>
-   ${seats.map(x=>{const mineSeat=x.uid===uid,edit=mineSeat||(host&&x.ai);return `<div class="box" style="max-width:560px;margin:6px auto;text-align:left"><b>${esc(x.name)}</b>${x.uid===room.host?' <span class="muted">(host)</span>':''}${x.ai?' <span class="muted">(computer)</span>':''} · ${edit?`<select data-lobbyfate="${x.k}">${FKEYS.map(k=>`<option value="${k}" ${x.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select>${mineSeat?' <span class="muted">(you, change any time before the start)</span>':''}${host&&x.ai?` <button class="btn" data-a="rmai" data-k="${x.k}">Remove</button>`:''}<div class="muted" style="font-size:13px;margin-top:4px">${fdesc(x.f)}</div>`:FATES[x.f].n}</div>`}).join('')}
+   <p class="muted">Share this code. Others choose Play online, then Join room. Change your name and cell here before the start.</p>
+   ${seats.map(x=>{const mineSeat=x.uid===uid,edit=mineSeat||(host&&x.ai);return `<div class="box lseat">
+     <div class="lrow">${AV(!!x.ai,26)}${edit?`<input class="nmin" data-rn="${x.k}" maxlength="${x.ai?20:14}" value="${esc(x.name)}" aria-label="Name"><button class="btn sm" data-a="rename" data-k="${x.k}">Rename</button>`:`<b>${esc(x.name)}</b>`}${x.uid===room.host?'<span class="muted">(host)</span>':''}${mineSeat?'<span class="muted">(you)</span>':''}<span style="flex:1"></span>${host&&x.ai?`<button class="btn sm" data-a="rmai" data-k="${x.k}">Remove</button>`:''}${host&&!x.ai&&!mineSeat?`<button class="btn sm warn" data-a="kick" data-k="${x.k}">Kick</button>`:''}</div>
+     ${edit?cellPick(x.f,'lobby',`data-k="${x.k}"`):`<div class="lrow">${cellIcon(x.f,26)} ${FATES[x.f].n}</div>`}
+     <div class="muted" style="font-size:13px;margin-top:4px">${fdesc(x.f)}</div></div>`}).join('')}
    ${host?`<div class="box" style="max-width:560px;margin:10px auto;text-align:left">
-     <div style="margin-bottom:8px"><button class="btn" data-a="addai" ${seats.length<MAXP?'':'disabled'}>Add computer</button></div>
+     <div style="margin-bottom:8px"><button class="btn" data-a="addai" ${seats.length<MAXP?'':'disabled'}>Add robot</button></div>
      <div style="margin-bottom:8px">Turns: <button class="btn ${room.sim?'':'pri'}" data-a="lsim" data-v="0">One at a time</button> <button class="btn ${room.sim?'pri':''}" data-a="lsim" data-v="1">Everyone at once</button></div>
-     <div>Computer speed ${speedSel()} <span class="muted">(computers run on your screen, so keep this tab open)</span></div></div>`:`<p class="muted">Turns: <b>${room.sim?'Everyone at once':'One at a time'}</b></p>`}
-   ${host?`<button class="btn pri" data-a="netgo" ${seats.length>=2?'':'disabled'}>Start with ${seats.length} player${seats.length===1?'':'s'}</button>`:'<p class="muted">The host starts the game.</p>'}</div>`}
+     <div>Robot speed ${speedSel()} <span class="muted">(robots run on your screen, so keep this tab open)</span></div></div>`:`<p class="muted">Turns: <b>${room.sim?'Everyone at once':'One at a time'}</b></p>`}
+   ${host?`<button class="btn pri" data-a="netgo" ${seats.length>=2?'':'disabled'}>Start with ${seats.length} player${seats.length===1?'':'s'}</button>`:'<p class="muted">The host starts the game.</p>'}</div>`;
+  if(kp){const el=document.querySelector(`[data-rn="${kp.k}"]`);if(el){el.value=kp.v;el.focus();try{el.setSelectionRange(kp.a,kp.b)}catch(_){}}}}
 async function netGo(){if(!room)return;const seats=seatsOf(room);if(seats.length<2)return;
   const pl=seats.map(x=>({name:x.name,h:!x.ai,f:x.f,score:0,mir:x.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[x.f].uses}));
   const save=S;S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),sim:!!room.sim,pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};newHand();const st=JSON.stringify(S);S=save;
@@ -622,7 +679,8 @@ async function leave(){const c=code,host=room&&room.host===uid;if(unwatch){unwat
 document.addEventListener('change',e=>{const lf=e.target.closest('[data-lobbyfate]');
   if(lf&&net&&code){const k=lf.dataset.lobbyfate,v=lf.value;net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||!x||!(x.uid===uid||(x.ai&&r.host===uid)))return;x.f=v;return r}).catch(err=>console.error(err));if(room&&room['s'+k]&&room['s'+k].uid===uid)myFate=v;return}
   const sp=e.target.closest('[data-speed]');if(sp){aiSpeed=sp.value;try{localStorage.setItem('dose-speed',aiSpeed)}catch(_){}document.querySelectorAll('[data-speed]').forEach(x=>x.value=aiSpeed);if(screen==='game')kick();return}
-  const s=e.target.closest('[data-seat]');if(!s)return;const i=+s.dataset.seat;if(s.dataset.k==='h')setup.seats[i].h=s.value==='1';else{setup.seats[i].f=s.value;showSetup()}});
+  const s=e.target.closest('[data-seat]');if(!s)return;const i=+s.dataset.seat;if(s.dataset.k==='h'){setup.seats[i].h=s.value==='1';showSetup()}else{setup.seats[i].f=s.value;showSetup()}});
+document.addEventListener('keydown',e=>{const rn=e.target.closest&&e.target.closest('[data-rn]');if(rn&&e.key==='Enter'){const b=document.querySelector(`[data-a="rename"][data-k="${rn.dataset.rn}"]`);if(b)b.click()}});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a;
   switch(a){
   case 'theme':{const d=document.documentElement;d.dataset.theme=d.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('obd-theme',d.dataset.theme)}catch(_){}t.innerHTML=d.dataset.theme==='dark'?MOON:SUN;break}
@@ -631,13 +689,26 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   case 'setup':showSetup();break;
   case 'rules':showRules();break;
   case 'stats':showStats();break;
-  case 'resetstats':if(t.dataset.sure){saveStats({m:[]});showStats()}else{t.dataset.sure='1';t.textContent='Click again to delete all stats'}break;
+  case 'resetstats':{const n=+(t.dataset.sure||0)+1,cnt=loadStats().m.length;if(n>=3){saveStats({m:[]});showStats()}else{t.dataset.sure=n;t.textContent=n===1?'Are you sure? Click again':`Last chance: click again to delete all ${cnt} match${cnt===1?'':'es'}`}break}
+  case 'copystats':copyStats(t);break;
+  case 'dlstats':downloadStats();break;
+  case 'pickcell':{const box=t.closest('.cpick'),v=t.dataset.v,ctx=box.dataset.ctx;
+    box.querySelectorAll('.cbtn').forEach(b=>b.classList.toggle('on',b===t));box.querySelector('.cpname').textContent=FATES[v].n;
+    if(ctx==='seat'){setup.seats[+box.dataset.i].f=v;showSetup()}
+    else if(ctx==='form'){myFate=v;const d=$('#fdesc');if(d)d.innerHTML=fdesc(v)}
+    else if(ctx==='lobby'&&net&&code){const k=box.dataset.k;net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||!x||!(x.uid===uid||(x.ai&&r.host===uid)))return;x.f=v;return r}).catch(err=>console.error(err));if(room&&room['s'+k]&&room['s'+k].uid===uid)myFate=v}
+    break}
+  case 'rename':{const k=t.dataset.k,inp=document.querySelector(`[data-rn="${k}"]`);if(!inp||!net||!code)break;const raw=inp.value.trim().slice(0,20);
+    if(room&&room['s'+k]&&room['s'+k].uid===uid&&raw){myName=raw.slice(0,14);try{localStorage.setItem('dose-name',myName)}catch(_){}}
+    net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||!x||!(x.uid===uid||(x.ai&&r.host===uid)))return;x.name=uniqName(r,x.ai?robotName(raw,k):(raw.slice(0,14)||x.name),k);return r}).catch(err=>console.error(err));inp.blur();break}
+  case 'kick':if(net&&code){const k=t.dataset.k;net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||r.host!==uid||!x||x.ai||x.uid===uid)return;delete r['s'+k];return r}).catch(err=>console.error(err))}break;
+  case 'vote':send(me,'vote',+t.dataset.i);break;
   case 'resume':screen='game';render();break;
   case 'num':setup.n=+t.dataset.v;showSetup();break;
   case 'sim':setup.sim=t.dataset.v==='1';showSetup();break;
   case 'lsim':if(net&&code)net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid)return;r.sim=t.dataset.v==='1';return r}).catch(err=>console.error(err));break;
   case 'addai':if(net&&code)net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid)return;const k=Array.from({length:MAXP},(_,i)=>i).find(i=>!r['s'+i]);if(k===undefined)return;
-    r['s'+k]={uid:'ai-'+Math.random().toString(36).slice(2,8),name:`Computer ${k+1}`,f:pick(FKEYS),ai:true};return r}).catch(err=>console.error(err));break;
+    r['s'+k]={uid:'ai-'+Math.random().toString(36).slice(2,8),name:uniqName(r,`Robot ${k+1}`),f:pick(FKEYS),ai:true};return r}).catch(err=>console.error(err));break;
   case 'rmai':if(net&&code){const k=t.dataset.k;net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid||!r['s'+k]||!r['s'+k].ai)return;delete r['s'+k];return r}).catch(err=>console.error(err))}break;
   case 'start':case 'again':closeModal();startMatch();break;
   case 'next':send(-1,'next');break;
