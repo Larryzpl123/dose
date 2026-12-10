@@ -82,7 +82,6 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 #modal tr.won td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 #modal td,#modal th{padding:5px 7px}
 .gene .nm{font-size:30px;font-weight:900;letter-spacing:-.01em}
-.gene .win{font-size:20px;font-weight:700}
 .players{display:grid;gap:8px}
 .pl{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .pl.turn{border-color:var(--acc);box-shadow:0 0 0 2px var(--glow)}
@@ -102,8 +101,6 @@ select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;p
 .lastc{font-size:13px;color:var(--muted);margin-top:4px}
 .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .actions .msg{flex:1;min-width:240px;font-size:16px}
-.score{font-size:13px}
-.score td,.score th{padding:3px 10px;text-align:left}
 .log{font-size:13px;color:var(--muted);margin-top:10px;max-height:150px;overflow:auto;border-top:1px solid var(--line);padding-top:6px}
 .rules table{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0 14px}
 .rules td,.rules th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
@@ -196,7 +193,7 @@ const cellPick=(cur,ctx,extra='')=>`<div class="cpick" data-ctx="${ctx}" ${extra
 const robotName=(n,k)=>{const b=String(n||'').replace(/^\s*robot\b\s*/i,'').trim().slice(0,14);return 'Robot '+(b||String(+k+1))}; // robots are always "Robot ..."
 function uniqName(r,name,selfK){const taken=new Set(seatsOf(r).filter(x=>String(x.k)!==String(selfK)).map(x=>x.name.toLowerCase()));if(!taken.has(name.toLowerCase()))return name;
   for(let n=2;n<100;n++){const c=`${name} ${n}`;if(!taken.has(c.toLowerCase()))return c}return name} // a taken name gets " 2", " 3", ...
-const perMatch=u=>u>=99?'once per turn':`${u} per match`;
+const perMatch=u=>`${u} per match`;
 function newDeck(){const d=[];for(let v=1;v<=6;v++)for(let i=0;i<5;i++)d.push(v);return shuffle(d)} // TF +1..+6, 5 of each
 
 /* ----------------------------------------------------------------- state */
@@ -707,10 +704,9 @@ async function leave(){const c=code,host=room&&room.host===uid;if(unwatch){unwat
   room=null;mode='local';S=null;showHome()}
 
 /* ----------------------------------------------------------------- events */
-document.addEventListener('change',e=>{const lf=e.target.closest('[data-lobbyfate]');
-  if(lf&&net&&code){const k=lf.dataset.lobbyfate,v=lf.value;net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||!x||!(x.uid===uid||(x.ai&&r.host===uid)))return;x.f=v;return r}).catch(err=>console.error(err));if(room&&room['s'+k]&&room['s'+k].uid===uid)myFate=v;return}
+document.addEventListener('change',e=>{
   const sp=e.target.closest('[data-speed]');if(sp){aiSpeed=sp.value;try{localStorage.setItem('dose-speed',aiSpeed)}catch(_){}document.querySelectorAll('[data-speed]').forEach(x=>x.value=aiSpeed);if(screen==='game')kick();return}
-  const s=e.target.closest('[data-seat]');if(!s)return;const i=+s.dataset.seat;if(s.dataset.k==='h'){setup.seats[i].h=s.value==='1';showSetup()}else{setup.seats[i].f=s.value;showSetup()}});
+  const s=e.target.closest('[data-seat]');if(!s)return;const i=+s.dataset.seat;setup.seats[i].h=s.value==='1';showSetup()});
 document.addEventListener('keydown',e=>{const rn=e.target.closest&&e.target.closest('[data-rn]');if(rn&&e.key==='Enter'){const b=document.querySelector(`[data-a="rename"][data-k="${rn.dataset.rn}"]`);if(b)b.click()}});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a;
   switch(a){
