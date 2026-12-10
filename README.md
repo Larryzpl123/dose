@@ -44,7 +44,9 @@ The in-game **How to play** page has the full rules, the biology behind every ca
 ## Modes
 
 - **Play on this computer:** 2 to 10 seats, each a person or a computer player.
-- **Play online:** 2 to 10 players on their own devices, joined with a 4-letter room code (Firebase Realtime Database).
+- **Play online:** 2 to 10 players on their own devices, joined with a 4-letter room code (Firebase Realtime Database). The host can add computer players.
+- **Turns:** one at a time (default), or **everyone at once**: all players pick Draw, Stop or a card together each round, and the picks are revealed in turn order. Much faster with many players.
+- **Computer speed:** Normal, Fast or Instant.
 - **Stats:** win rate overall, by cell type, by mode and by number of players, saved in your browser.
 
 ## Running it

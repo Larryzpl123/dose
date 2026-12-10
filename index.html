@@ -145,24 +145,26 @@ const FATES={
  T:{n:'T cell',ab:'Wait',uses:3,d:'Pass this turn without stopping, so you can draw later.',bio:'Poised (bivalent) chromatin. The gene carries both on and off histone marks: held ready but not expressed until a signal (Notch, in a developing T cell) tips it.'}
 };
 const FKEYS=Object.keys(FATES);
+const speedSel=()=>`<select data-speed>${[['normal','Normal'],['fast','Fast'],['instant','Instant']].map(([v,l])=>`<option value="${v}" ${aiSpeed===v?'selected':''}>${l}</option>`).join('')}</select>`;
 const perMatch=u=>u>=99?'once per turn':`${u} per match`;
 function newDeck(){const d=[];for(let v=1;v<=6;v++)for(let i=0;i<5;i++)d.push(v);return shuffle(d)} // TF +1..+6, 5 of each
 
 /* ----------------------------------------------------------------- state */
-let S=null,screen='home',aiT=null,pending=null,mode='local',me=-1; // pending: {kind:'rep'|'push', by}; me = my seat online
-let setup={n:2,seats:[{h:true,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'NEU'},{h:false,f:'T'},{h:false,f:'B'},{h:false,f:'MK'},{h:false,f:'PLASMA'},{h:false,f:'NK'},{h:false,f:'MAST'},{h:false,f:'DC'}]};
+let S=null,screen='home',aiT=null,pending=null,mode='local',me=-1,uiSeat=-1; // pending: {kind:'rep'|'push', by}; me = my seat online
+let setup={n:2,sim:false,seats:[{h:true,f:'RBC'},{h:false,f:'MAC'},{h:false,f:'NEU'},{h:false,f:'T'},{h:false,f:'B'},{h:false,f:'MK'},{h:false,f:'PLASMA'},{h:false,f:'NK'},{h:false,f:'MAST'},{h:false,f:'DC'}]};
 
 function startMatch(){
   const pl=setup.seats.slice(0,setup.n).map((s,i)=>({name:s.h?`Player ${i+1}`:`Computer ${i+1}`,h:s.h,f:s.f,score:0,mir:s.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[s.f].uses}));
   mode='local';me=-1;
-  S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};
+  S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),sim:!!setup.sim,pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};
   screen='game';pending=null;newHand();render();kick();
 }
-function draw(){if(!S.deck.length)S.deck=newDeck();return S.deck.pop()}
-function peekTop(){if(!S.deck.length)S.deck=newDeck();return S.deck[S.deck.length-1]}
+const DK=i=>{if(S.sim&&i!==undefined){const p=S.pl[i];if(!p.deck||!p.deck.length)p.deck=newDeck();return p.deck}if(!S.deck.length)S.deck=newDeck();return S.deck}; // everyone-at-once: each player draws from their own deck
+function draw(i){return DK(i).pop()}
+function peekTop(i){const d=DK(i);return d[d.length-1]}
 function newHand(){
   S.starter=(S.starter+1)%S.pl.length;pending=null;S.summary=null;S.handNo++; // starting player rotates: 1234, 2341, 3412...
-  S.hand={gene:pick(GENES),turn:S.starter,turn0:S.starter,rescue:null,choice:null,
+  S.hand={gene:pick(GENES),turn:S.starter,turn0:S.starter,rescue:null,choice:null,pend:{},q:null,round:0,
     st:S.pl.map(p=>({lv:0,prev:0,stop:false,tox:false,rep:p.mir,uses:p.uses,last:null,peek:null,sample:null}))}; // cards and abilities come from the match-long pools
   {const g=S.hand.gene;log(`New gene: ${g.n}. Open chromatin in the ${homeName(g)} (window ${g.lo} to ${g.hi}); closed in every other cell (window ${g.hi+CLOSED_UP} to ${g.hi+CLOSED_UP+CLOSED_W}). ${S.pl[S.hand.turn].name} starts.`)}
 }
@@ -197,7 +199,7 @@ function rescue(choice){ // choice: 'rep' | 'undo' | 'accept'
   }
   H().rescue=null;AFTER[R.after]();
 }
-const AFTER={next:()=>nextTurn(),halt:()=>{const t=H().haltT;delete H().haltT;if(t!==undefined&&!H().st[t].tox){H().st[t].stop=true;log(`${nm(t)} is halted at ${H().st[t].lv}.`)}nextTurn()}}; // stored by name so the state stays plain JSON
+const AFTER={next:()=>endTurn(),halt:()=>{const t=H().haltT;delete H().haltT;if(t!==undefined&&!H().st[t].tox){H().st[t].stop=true;log(`${nm(t)} is halted at ${H().st[t].lv}.`)}endTurn()}}; // stored by name so the state stays plain JSON
 function nextTurn(){
   const n=S.pl.length;H().st.forEach(s=>{s.peek=null;s.sample=null;s.dcd=false});
   if(!S.pl.some((_,i)=>active(i)))return endHand();
@@ -205,28 +207,54 @@ function nextTurn(){
   for(let k=1;k<=n;k++){const q=(t+k)%n;if(active(q)){H().turn=q;return}}
   endHand();
 }
+const choosing=()=>!!(S&&S.sim&&S.hand&&!S.hand.q); // everyone-at-once: picking phase (no resolution running)
+const turnAct=(i,a)=>a==='draw'||a==='stop'||a==='rep'||(a==='ability'&&['MK','MAC','T','PLASMA','NK','MAST'].includes(S.pl[i].f));
+function pickOK(i,a,x){const st=H().st[i],f=S.pl[i].f,others=S.pl.some((_,j)=>j!==i&&active(j));
+  if(a==='rep')return st.rep>0&&x!==undefined&&(x===i||active(x));
+  if(a==='ability')return st.uses>0&&(!['MAC','NK'].includes(f)||(x!==undefined&&x!==i&&active(x)))&&(f!=='MAST'||others);
+  return true}
+function endTurn(){if(S.sim&&H().q){H().tok=(H().tok||0)+1;return resolveNext()}nextTurn()}
+function resolveNext(){const h=H();
+  while(h.q&&h.q.length){
+    if(h.rescue||h.choice)return;
+    const i=h.q.shift(),c=h.pend[i];if(!active(i))continue;
+    h.turn=i;const tok=h.tok||0;act(i,c.a,c.x==null?undefined:c.x);
+    if(h.rescue||h.choice)return;      // waiting for a decision; it continues the round afterwards
+    if((h.tok||0)!==tok)return;        // the action ended the turn and already resolved the rest
+    log(`${nm(i)}'s pick had no effect (its target had already stopped).`)}
+  if(!h.q)return;
+  h.q=null;h.pend={};h.round=(h.round||0)+1;h.st.forEach(s=>{s.peek=null;s.sample=null;s.dcd=false});
+  if(!S.pl.some((_,i)=>active(i)))return endHand();
+  const n=S.pl.length;for(let k=0;k<n;k++){const q=(h.turn0+h.round+k)%n;if(active(q)){h.turn=q;break}}}
+function startRound(){const h=H(),n=S.pl.length,o=(h.turn0+(h.round||0))%n;
+  log(`Everyone has picked. Revealing in order from ${nm(o)}.`);
+  h.q=Array.from({length:n},(_,k)=>(o+k)%n).filter(i=>h.pend[i]&&active(i));h.tok=0;resolveNext()}
 function act(i,a,target){
-  if(S.over||H().rescue||H().choice||H().turn!==i||!active(i))return;
+  if(S.over||H().rescue||H().choice||!active(i))return;
+  if(choosing()){if(H().pend[i])return;
+    if(turnAct(i,a)){if(!pickOK(i,a,target))return;H().pend[i]={a,x:target===undefined?null:target};
+      if(S.pl.every((_,j)=>!active(j)||H().pend[j]))startRound();return}}
+  else if(H().turn!==i)return;
   const st=H().st[i],f=S.pl[i].f,g=W(i);
-  if(a==='draw'){give(i,draw(),'','next');return}
-  if(a==='stop'){st.stop=true;log(`${nm(i)} stops at ${st.lv}.`);nextTurn();return}
+  if(a==='draw'){give(i,draw(i),'','next');return}
+  if(a==='stop'){st.stop=true;log(`${nm(i)} stops at ${st.lv}.`);endTurn();return}
   if(a==='rep'&&st.rep>0&&target!==undefined&&(target===i||active(target))){
     st.rep--;const rv=f==='NEU'?5:3,s2=H().st[target];s2.lv=Math.max(0,s2.lv-rv);
-    {const how=rv===5?'HDAC (closes the chromatin)':'miRNA (RISC cuts the mRNA)';log(target===i?`${nm(i)} uses ${how} on their own gene: -${rv} → ${s2.lv}.`:`${nm(i)} uses ${how} on ${nm(target)}'s gene: -${rv} → ${s2.lv}.`)};nextTurn();return}
+    {const how=rv===5?'HDAC (closes the chromatin)':'miRNA (RISC cuts the mRNA)';log(target===i?`${nm(i)} uses ${how} on their own gene: -${rv} → ${s2.lv}.`:`${nm(i)} uses ${how} on ${nm(target)}'s gene: -${rv} → ${s2.lv}.`)};endTurn();return}
   if(a==='ability'&&st.uses>0){
-    if(f==='RBC'){st.uses--;st.peek=peekTop();log(`${nm(i)} peeks at the next card.`);return}
+    if(f==='RBC'){st.uses--;st.peek=peekTop(i);log(`${nm(i)} peeks at the next card.`);return}
   }
-  if(a==='order'&&st.sample){const [t1,t2]=st.sample;if(target===1){S.deck[S.deck.length-1]=t2;S.deck[S.deck.length-2]=t1}st.sample=null;st.peek=null;log(`${nm(i)} puts a card back on top.`);if(S.pl[i].h||mode==='online')st.peek=S.deck[S.deck.length-1];return}
-  if(a==='burn'&&st.peek!==null&&f==='RBC'){const v=draw();st.peek=null;log(`${nm(i)} throws away the next card (TF +${v}).`);return}
+  if(a==='order'&&st.sample){const [t1,t2]=st.sample,d=DK(i);if(target===1){d[d.length-1]=t2;d[d.length-2]=t1}st.sample=null;st.peek=null;log(`${nm(i)} puts a card back on top.`);if(S.pl[i].h)st.peek=d[d.length-1];return}
+  if(a==='burn'&&st.peek!==null&&f==='RBC'){const v=draw(i);st.peek=null;log(`${nm(i)} throws away the next card (TF +${v}).`);return}
   if(a==='ability'&&st.uses>0){
-    if(f==='MK'){st.uses--;H().choice={i,cards:[draw(),draw()]};log(`${nm(i)} draws 2 and will keep 1.`);return}
-    if(f==='MAC'&&target!==undefined&&target!==i&&active(target)){st.uses--;give(target,draw(),` (pushed by ${nm(i)})`,'next');return}
-    if(f==='T'){st.uses--;log(`${nm(i)} waits.`);nextTurn();return}
+    if(f==='MK'){st.uses--;H().choice={i,cards:[draw(i),draw(i)]};log(`${nm(i)} draws 2 and will keep 1.`);return}
+    if(f==='MAC'&&target!==undefined&&target!==i&&active(target)){st.uses--;give(target,draw(i),` (pushed by ${nm(i)})`,'next');return}
+    if(f==='T'){st.uses--;log(`${nm(i)} waits.`);endTurn();return}
     if(f==='PLASMA'){st.uses--;st.prev=st.lv;st.lv+=3;st.last='Steady +3';log(`${nm(i)} uses Steady output: +3 → ${st.lv}.`);
-      if(st.lv>g.hi){const canRep=st.rep>0;if(canRep){H().rescue={i,after:'next'};return}st.tox=true;log(`${nm(i)} is over ${g.hi}: too much product, toxic, out of this hand.`)}nextTurn();return}
-    if(f==='NK'&&target!==undefined&&target!==i&&active(target)){st.uses--;log(`${nm(i)} uses Halt on ${nm(target)}: one last card, then they must stop.`);H().haltT=target;give(target,draw(),' (last card before Halt)','halt');return}
-    if(f==='MAST'&&S.pl.some((_,j)=>j!==i&&active(j))){st.uses--;S.pl.forEach((_,j)=>{if(j!==i&&active(j)){const s2=H().st[j];s2.lv=Math.max(0,s2.lv-3)}});log(`${nm(i)} uses Release: every rival still drawing goes down 3.`);nextTurn();return}
-    if(f==='DC'&&!st.sample&&!st.dcd){st.dcd=true;st.uses--;if(S.deck.length<2)S.deck=newDeck().concat(S.deck);st.sample=[S.deck[S.deck.length-1],S.deck[S.deck.length-2]];log(`${nm(i)} samples the next 2 cards.`);return}
+      if(st.lv>g.hi){const canRep=st.rep>0;if(canRep){H().rescue={i,after:'next'};return}st.tox=true;log(`${nm(i)} is over ${g.hi}: too much product, toxic, out of this hand.`)}endTurn();return}
+    if(f==='NK'&&target!==undefined&&target!==i&&active(target)){st.uses--;log(`${nm(i)} uses Halt on ${nm(target)}: one last card, then they must stop.`);H().haltT=target;give(target,draw(i),' (last card before Halt)','halt');return}
+    if(f==='MAST'&&S.pl.some((_,j)=>j!==i&&active(j))){st.uses--;S.pl.forEach((_,j)=>{if(j!==i&&active(j)){const s2=H().st[j];s2.lv=Math.max(0,s2.lv-3)}});log(`${nm(i)} uses Release: every rival still drawing goes down 3.`);endTurn();return}
+    if(f==='DC'&&!st.sample&&!st.dcd){st.dcd=true;st.uses--;const d=DK(i);if(d.length<2)d.unshift(...newDeck());st.sample=[d[d.length-1],d[d.length-2]];log(`${nm(i)} samples the next 2 cards.`);return}
     if(f==='B'&&st.last&&!/undone/.test(st.last)){st.uses--;st.lv=st.prev;st.last+=' (undone)';log(`${nm(i)} uses Undo: back to ${st.lv}.`);return}
   }
 }
@@ -249,7 +277,8 @@ function doAction(i,a,x){ // single entry point for every player action (used lo
   const R=H().rescue,C=H().choice;
   if(a==='r-rep'||a==='r-undo'||a==='r-accept'){if(!R||R.i!==i)return false;rescue(a.slice(2));return true}
   if(a==='keep'){if(!C||C.i!==i)return false;keep(x);return true}
-  if(R||C||H().turn!==i)return false;
+  if(R||C)return false;
+  if(!choosing()&&H().turn!==i)return false;
   const before=JSON.stringify(H());act(i,a,x);return JSON.stringify(H())!==before||!!S.summary;
 }
 /* ----------------------------------------------------------------- computer players */
@@ -288,12 +317,24 @@ function aiMove(i){
   if(p.f==='T'&&st.uses>0&&activeRivIn.length&&room>=2){act(i,'ability');return}
   act(i,'stop');
 }
-function kick(){clearTimeout(aiT);if(mode!=='local'||!S||S.over||S.summary||screen!=='game')return;
-  const R=H().rescue,C=H().choice;
-  if(R){if(!S.pl[R.i].h)aiT=setTimeout(()=>{aiRescue(R.i);render();kick()},700);return}
-  if(C){if(!S.pl[C.i].h)aiT=setTimeout(()=>{aiChoose(C.i);render();kick()},700);return}
-  const i=H().turn;if(S.pl[i].h||!active(i))return;
-  aiT=setTimeout(()=>{if(!S||S.over||S.summary||H().turn!==i||H().rescue||H().choice)return;aiMove(i);render();kick()},800)}
+let aiSpeed=(()=>{try{return localStorage.getItem('dose-speed')||'normal'}catch(_){return 'normal'}})();
+const AID=()=>({normal:800,fast:250,instant:15})[aiSpeed]||800;
+function aiNeed(){if(!S||S.over||S.summary||!S.hand)return false;const R=H().rescue,C=H().choice;
+  if(R)return !S.pl[R.i].h;if(C)return !S.pl[C.i].h;
+  if(choosing())return S.pl.some((p,j)=>!p.h&&active(j)&&!H().pend[j]);
+  const i=H().turn;return !S.pl[i].h&&active(i)}
+function aiStep(){const R=H().rescue,C=H().choice;
+  if(R){if(!S.pl[R.i].h)aiRescue(R.i);return}
+  if(C){if(!S.pl[C.i].h)aiChoose(C.i);return}
+  if(choosing()){for(const j of S.pl.map((_,k)=>k).filter(k=>!S.pl[k].h&&active(k)&&!H().pend[k])){ // every computer picks at once
+      for(let k=0;k<8&&choosing()&&active(j)&&!H().pend[j];k++)aiMove(j);
+      if(choosing()&&active(j)&&!H().pend[j])act(j,H().st[j].lv<W(j).lo?'draw':'stop')}return}
+  const i=H().turn;if(!S.pl[i].h&&active(i))aiMove(i)}
+function kick(){clearTimeout(aiT);if(!S||S.over||S.summary||!aiNeed())return;
+  if(mode!=='online'&&screen!=='game')return;
+  if(mode==='online'){if(!room||room.host!==uid)return;
+    aiT=setTimeout(()=>net.transact(rp(code)+'/state',cur=>{if(!cur)return cur;const keepS=S;S=JSON.parse(cur);let out;if(aiNeed()){aiStep();out=JSON.stringify(S)}S=keepS;return out}).catch(e=>console.error(e)),AID());return}
+  aiT=setTimeout(()=>{if(!S||S.over||S.summary||screen!=='game')return;aiStep();render();kick()},AID())}
 
 /* ----------------------------------------------------------------- stats (this browser only) */
 const STATS_KEY='dose-stats';
@@ -357,6 +398,9 @@ function homeFx(){clearInterval(fxT);cancelAnimationFrame(fxRAF);
 function showSetup(){screen='setup';
   app().innerHTML=bar()+`<div class="wrap"><h2>Players</h2><div class="box">
    <div style="margin-bottom:8px">How many players? ${[2,3,4,5,6,7,8,9,10].map(n=>`<button class="btn ${setup.n===n?'pri':''}" data-a="num" data-v="${n}">${n}</button>`).join(' ')}</div>
+   <div style="margin-bottom:8px">Turns: <button class="btn ${setup.sim?'':'pri'}" data-a="sim" data-v="0">One at a time</button> <button class="btn ${setup.sim?'pri':''}" data-a="sim" data-v="1">Everyone at once</button></div>
+   <div class="muted" style="margin:-2px 0 10px;font-size:13.5px">${setup.sim?'Everyone picks Draw, Stop or a card at the same time each round; picks are revealed together. Much faster with many players. Each player draws from their own deck.':'Players take turns one by one and see every move.'}</div>
+   <div style="margin-bottom:10px">Computer speed ${speedSel()}</div>
    ${setup.seats.slice(0,setup.n).map((s,i)=>`<div class="seatrow"><b>Seat ${i+1}</b>
      <select data-seat="${i}" data-k="h"><option value="1" ${s.h?'selected':''}>Person</option><option value="0" ${s.h?'':'selected'}>Computer</option></select>
      <select data-seat="${i}" data-k="f">${FKEYS.map(k=>`<option value="${k}" ${s.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select></div>
@@ -375,6 +419,7 @@ function rulesHTML(){
    <li>Still over your window: <b>toxic</b>, out of this hand, 0 points.</li>
    <li>When everyone has stopped or gone toxic, the player who is <b>inside their own window and closest to its top</b> scores the gene's ${g0.p} points. Ties all score. Below your window or toxic scores 0.</li>
    <li>The starting player rotates every hand (1234, then 2341, then 3412...).</li></ol>
+   <b>Option: Everyone at once.</b> Instead of taking turns, every player still in the hand picks Draw, Stop, miRNA or an ability at the same time each round. When everyone has picked, the picks are revealed and carried out in turn order (the first player rotates each round). A pick aimed at a rival who stopped earlier in that round has no effect. Each player draws from their own deck. Free actions (Peek, Sample, Undo) happen right away.<br>
    <b>Winning:</b> first to ${GOAL} total points after a hand; a tie at the top shares the win.<br><b>Abilities:</b> each cell type has one, with a limited number of uses for the whole match.</div>
   <h3>Cards</h3><table><tr><th>Card</th><th>Effect</th><th>What it models</th></tr>
    <tr><td><b>Activator TF +1 to +6</b> (deck, 5 of each)</td><td>Add the number to your level.</td><td>Transcription. Activator proteins bind the gene's enhancer, recruit coactivators (Mediator) and help RNA polymerase II start at the promoter. More bound activators, more mRNA.</td></tr>
@@ -430,16 +475,19 @@ function meter(s,w){const pc=x=>Math.min(100,x/SCALE*100);
 function render(){
   if(screen!=='game'||!S)return;
   recordIfOver();
-  const g=G(),t=H().turn,R=H().rescue,C=H().choice,modalOn=!!S.summary;
+  const g=G(),R=H().rescue,C=H().choice,modalOn=!!S.summary,sim=choosing();
   SCALE=Math.max(30,g.hi+CLOSED_UP+CLOSED_W+5,...H().st.map(s=>s.lv+2));
-  const mine=i=>mode==='local'?S.pl[i].h:i===me; // can this screen act for seat i?
-  const cur=S.pl[t],st=H().st[t],wt=W(t);
+  const mine=i=>i>=0&&(mode==='local'?S.pl[i].h:i===me); // can this screen act for seat i?
+  let t=H().turn;if(sim){t=S.pl.map((_,j)=>j).find(j=>active(j)&&!H().pend[j]&&mine(j));if(t===undefined)t=-1} // everyone at once: next person on this screen who still has to pick
+  uiSeat=t;
+  const waiting=sim?S.pl.filter((_,j)=>active(j)&&!H().pend[j]).map(p=>p.name):[];
+  const cur=t>=0?S.pl[t]:null,st=t>=0?H().st[t]:null,wt=t>=0?W(t):null;
   const status=i=>{const s=H().st[i],w=W(i);if(s.tox)return '<span class="tag bad">Toxic, out</span>';if(s.stop)return `<span class="tag ${s.lv>=w.lo?'ok':''}">Stopped${s.lv<w.lo?' (too low)':''}</span>`;
     return s.lv>=w.lo?'<span class="tag ok">In the window</span>':''};
   const tgtOK=i=>pending&&(pending.kind==='rep'?(i===pending.by||active(i)):(i!==pending.by&&active(i)));
   const pls=S.pl.map((p,i)=>{const s=H().st[i],f=FATES[p.f],w=W(i);
     return `<div class="pl ${i===t&&active(i)&&!R?'turn':''} ${!active(i)?'out':''}" ${pending&&tgtOK(i)?`data-a="target" data-i="${i}"`:''} style="${pending&&tgtOK(i)?'cursor:pointer;box-shadow:0 0 0 3px var(--gold)':''}">
-    <div class="hd">${cellIcon(p.f)}<span class="tag">${(()=>{const k=(i-H().turn0+S.pl.length)%S.pl.length+1;return k===1?'1st · starts':k===2?'2nd':k===3?'3rd':k+'th'})()}</span><span class="name">${esc(p.name)}</span><span class="muted">${f.n}${f.uses?` · ${f.ab} ×${s.uses}`:''} · ${p.f==='NEU'?'HDAC':'miRNA'} ×${s.rep}</span><span class="tag ${w.open?'open':'shut'}">${w.open?'Open chromatin':'Closed chromatin'}</span>${status(i)}<span style="margin-left:auto" class="muted">Total <b style="color:var(--ink)">${p.score}</b> / ${GOAL}</span></div>
+    <div class="hd">${cellIcon(p.f)}<span class="tag">${(()=>{const k=(i-H().turn0+S.pl.length)%S.pl.length+1;return k===1?'1st · starts':k===2?'2nd':k===3?'3rd':k+'th'})()}</span><span class="name">${esc(p.name)}</span><span class="muted">${f.n}${f.uses?` · ${f.ab} ×${s.uses}`:''} · ${p.f==='NEU'?'HDAC':'miRNA'} ×${s.rep}</span><span class="tag ${w.open?'open':'shut'}">${w.open?'Open chromatin':'Closed chromatin'}</span>${status(i)}${sim&&active(i)?(H().pend[i]?'<span class="tag ok">✓ Picked</span>':'<span class="tag">Picking...</span>'):''}<span style="margin-left:auto" class="muted">Total <b style="color:var(--ink)">${p.score}</b> / ${GOAL}</span></div>
     ${meter(s,w)}<div class="lastc">${s.last?'Last card: '+esc(s.last):'&nbsp;'}</div></div>`}).join('');
   let msg='',btns='';
   if(!S.over&&!modalOn){
@@ -448,30 +496,31 @@ function render(){
         const rv=rp.f==='NEU'?5:3;btns=`${rs.rep>0?`<button class="btn pri" data-a="r-rep">Use ${rv===5?'HDAC':'miRNA'}: -${rv} → ${Math.max(0,rs.lv-rv)}</button>`:''}${rp.f==='B'&&rs.uses>0?`<button class="btn pri" data-a="r-undo">Undo → ${rs.prev}</button>`:''}<button class="btn warn" data-a="r-accept">Go toxic</button>`}
       else msg=`${esc(rp.name)} is over the window and deciding...`}
     else if(C){const cp=S.pl[C.i];if(mine(C.i)){msg=`<b>${esc(cp.name)}</b>: two splice versions. Keep one (you are at ${H().st[C.i].lv}).`;btns=C.cards.map((v,k)=>`<button class="btn pri" data-a="keep" data-v="${k}">Keep TF +${v} → ${H().st[C.i].lv+v}</button>`).join('')}else msg=`${esc(cp.name)} is choosing a card...`}
-    else if(mine(t)&&active(t)){
+    else if(t>=0&&mine(t)&&active(t)){
       const room=wt.hi-st.lv,f=FATES[cur.f];
       if(pending){msg=pending.kind==='rep'?'Click whose gene to lower (yourself or a rival still drawing).':pending.kind==='halt'?'Click the rival who takes one last card, then must stop.':'Click the rival who gets the next card.';btns='<button class="btn" data-a="cancel">Cancel</button>'}
       else if(st.sample){msg=`<b>${esc(cur.name)}</b>: the next two cards are TF +${st.sample[0]} and TF +${st.sample[1]}. Which goes on top? (You are at ${st.lv}.)`;
         btns=`<button class="btn pri" data-a="order" data-v="0">TF +${st.sample[0]} on top</button><button class="btn pri" data-a="order" data-v="1">TF +${st.sample[1]} on top</button>`}
       else{
-        msg=st.lv<wt.lo?`<b>${esc(cur.name)}</b>: you are at ${st.lv}. Your window is ${wt.lo} to ${wt.hi}${wt.open?'':' (closed chromatin)'}.`:`<b>${esc(cur.name)}</b>: you are at ${st.lv}, inside your window. ${room} more before you go over.`;
+        msg=(sim?'<span class="tag">Your pick</span> ':'')+(st.lv<wt.lo?`<b>${esc(cur.name)}</b>: you are at ${st.lv}. Your window is ${wt.lo} to ${wt.hi}${wt.open?'':' (closed chromatin)'}.`:`<b>${esc(cur.name)}</b>: you are at ${st.lv}, inside your window. ${room} more before you go over.`);
         if(st.peek!==null)msg+=` <b>Next card: TF +${st.peek}</b> (→ ${st.lv+st.peek}).`;
         const abOK=st.uses>0&&(!['MAC','NK','MAST'].includes(cur.f)||S.pl.some((_,j)=>j!==t&&active(j)))&&(cur.f!=='B'||(st.last&&!/undone/.test(st.last)))&&!(cur.f==='RBC'&&st.peek!==null)&&!(cur.f==='DC'&&(st.dcd||st.sample));
         btns=`<button class="btn pri" data-a="draw">Draw</button><button class="btn" data-a="stop">Stop at ${st.lv}</button>`+(st.peek!==null&&cur.f==='RBC'?`<button class="btn" data-a="burn">Throw away TF +${st.peek}</button>`:'')+
           `<button class="btn" data-a="rep" ${st.rep>0?'':'disabled'}>${cur.f==='NEU'?'HDAC -5':'miRNA -3'} (${st.rep} left)</button>`+
           (f.uses?`<button class="btn" data-a="ability" ${abOK?'':'disabled'} title="${esc(f.d)}">${f.ab} (${st.uses} left)</button>`:'');
       }
-    }else msg=`${esc(cur.name)}${cur.h?"'s turn":' is thinking...'}`;
+    }else msg=sim?`Waiting for: <b>${waiting.map(esc).join(', ')}</b>`:`${esc(cur.name)}${cur.h?"'s turn":' is thinking...'}`;
   }
-  const view=mode==='online'&&me>=0?me:t,vw=W(view);
+  const view=mode==='online'&&me>=0?me:(t>=0?t:H().turn),vw=W(view);
+  const hasAI=S.pl.some(p=>!p.h),canSpeed=hasAI&&(mode==='local'||(room&&room.host===uid));
   app().innerHTML=bar()+`<div class="wrap">
-   <div class="box"><div class="steps"><div><b>1. Gene</b>Open chromatin in its home cell: low, wide window. Closed in every other cell: high, narrow window.</div><div><b>2. Your turn</b>Draw an activator (TF +1 to +6), or stop.</div><div><b>3. Score</b>Inside your window and closest to its top wins ${g.p} points. Ties all score.</div><div><b>4. Over your window</b>Toxic: out. miRNA -3 can save you.</div></div></div>
+   <div class="box"><div class="steps"><div><b>1. Gene</b>Open chromatin in its home cell: low, wide window. Closed in every other cell: high, narrow window.</div>${sim?'<div><b>2. Everyone picks at once</b>Draw, stop or play a card. Picks are revealed together, in turn order.</div>':'<div><b>2. Your turn</b>Draw an activator (TF +1 to +6), or stop.</div>'}<div><b>3. Score</b>Inside your window and closest to its top wins ${g.p} points. Ties all score.</div><div><b>4. Over your window</b>Toxic: out. miRNA -3 can save you.</div></div></div>
    <div class="gene"><div class="gtop"><div><div class="muted" style="font-size:12px">Gene this hand</div><div class="nm">${g.n}</div></div>
      <div class="gwin"><div><span class="tag open">Open</span> in the <b>${esc(homeName(g))}</b> ${cellIcon(g.home,22)}: window <b>${g.lo} to ${g.hi}</b></div><div><span class="tag shut">Closed</span> in every other cell: window <b>${g.hi+CLOSED_UP} to ${g.hi+CLOSED_UP+CLOSED_W}</b></div></div>
      <div class="muted gdesc">${esc(g.d)} Master TFs in its home cell: <b style="color:var(--ink)">${esc(g.tf)}</b>.</div></div>
      ${(()=>{const vs=H().st[view];return dnaSVG(g,vw.open,vs.lv,!vs.tox&&vs.lv>=vw.lo&&vs.lv<=vw.hi)})()}<div class="muted" style="font-size:12.5px;margin-top:-2px">Diagram shows ${esc(S.pl[view].name)} (${esc(FATES[S.pl[view].f].n)}): ${vw.open?'open chromatin, so activators reach the enhancer and promoter.':'the enhancer and promoter are wrapped around histones, so it takes far more activator to turn the gene on.'}</div></div>
-   <div class="actions"><span class="msg">${msg}</span>${btns}</div>${(()=>{const i=R?R.i:C?C.i:t;if(!mine(i)||S.summary)return '';const f=FATES[S.pl[i].f];return `<div class="muted" style="margin:-4px 0 10px;font-size:13.5px"><b style="color:var(--ink)">${f.ab}:</b> ${esc(f.d)} · <b style="color:var(--ink)">${S.pl[i].f==='NEU'?'HDAC -5':'miRNA -3'}:</b> lower yourself or a rival who is still drawing; can save you right after you go over.</div>`})()}
-   <div class="players">${pls}</div>
+   <div class="actions"><span class="msg">${msg}</span>${btns}</div>${sim&&waiting.length&&t>=0&&!R&&!C?`<div class="muted" style="margin:-6px 0 8px;font-size:13.5px">Waiting for: <b style="color:var(--ink)">${waiting.map(esc).join(', ')}</b></div>`:''}${(()=>{const i=R?R.i:C?C.i:t;if(!mine(i)||S.summary)return '';const f=FATES[S.pl[i].f];return `<div class="muted" style="margin:-4px 0 10px;font-size:13.5px"><b style="color:var(--ink)">${f.ab}:</b> ${esc(f.d)} · <b style="color:var(--ink)">${S.pl[i].f==='NEU'?'HDAC -5':'miRNA -3'}:</b> lower yourself or a rival who is still drawing; can save you right after you go over.</div>`})()}
+   ${canSpeed?`<div class="muted" style="margin:0 0 8px;font-size:13.5px">Computer speed ${speedSel()}</div>`:''}<div class="players">${pls}</div>
    <div class="log">${S.log.slice(0,10).map((l,k)=>`<div class="${k?'':'new'}">${esc(l)}</div>`).join('')}</div></div>`;
   const sm=S.summary;
   if(sm){modal(`<h2>${esc(sm.gene)} <span class="muted" style="font-size:16px;font-weight:600">open in the ${esc(sm.home)}</span></h2><table><tr><th>Player</th><th>Cell</th><th>Chromatin</th><th>Window</th><th>Level</th><th>Result</th><th>Points</th><th>Total</th></tr>
@@ -538,16 +587,20 @@ function enter(c){code=c;mode='online';screen='lobby';if(unwatch)unwatch();
   unwatch=net.watch(rp(c),r=>{if(code!==c)return;
     if(!r){room=null;if(screen==='lobby'||screen==='game'){alert('The room was closed.');showHome()}return}
     room=r;
-    if(r.state){S=JSON.parse(r.state);me=(r.order||[]).indexOf(uid);if(screen==='lobby')screen='game';if(screen==='game')render()}
+    if(r.state){S=JSON.parse(r.state);me=(r.order||[]).indexOf(uid);if(screen==='lobby')screen='game';if(screen==='game')render();kick()}
     else if(screen==='lobby')lobby()})}
 function lobby(){if(!room)return;const host=room.host===uid,seats=seatsOf(room);
   app().innerHTML=bar()+`<div class="wrap" style="text-align:center"><h2>Room</h2><div style="font-size:42px;font-weight:800;letter-spacing:8px;font-family:ui-monospace,Menlo,monospace">${esc(code)}</div>
    <p class="muted">Share this code. Others choose Play online, then Join room.</p>
-   ${seats.map(x=>`<div class="box" style="max-width:520px;margin:6px auto;text-align:left"><b>${esc(x.name)}</b>${x.uid===room.host?' <span class="muted">(host)</span>':''} · ${x.uid===uid?`<select data-lobbyfate="${x.k}">${FKEYS.map(k=>`<option value="${k}" ${x.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select> <span class="muted">(you, change any time before the start)</span><div class="muted" style="font-size:13px;margin-top:4px">${fdesc(x.f)}</div>`:FATES[x.f].n}</div>`).join('')}
+   ${seats.map(x=>{const mineSeat=x.uid===uid,edit=mineSeat||(host&&x.ai);return `<div class="box" style="max-width:560px;margin:6px auto;text-align:left"><b>${esc(x.name)}</b>${x.uid===room.host?' <span class="muted">(host)</span>':''}${x.ai?' <span class="muted">(computer)</span>':''} · ${edit?`<select data-lobbyfate="${x.k}">${FKEYS.map(k=>`<option value="${k}" ${x.f===k?'selected':''}>${FATES[k].n}</option>`).join('')}</select>${mineSeat?' <span class="muted">(you, change any time before the start)</span>':''}${host&&x.ai?` <button class="btn" data-a="rmai" data-k="${x.k}">Remove</button>`:''}<div class="muted" style="font-size:13px;margin-top:4px">${fdesc(x.f)}</div>`:FATES[x.f].n}</div>`}).join('')}
+   ${host?`<div class="box" style="max-width:560px;margin:10px auto;text-align:left">
+     <div style="margin-bottom:8px"><button class="btn" data-a="addai" ${seats.length<MAXP?'':'disabled'}>Add computer</button></div>
+     <div style="margin-bottom:8px">Turns: <button class="btn ${room.sim?'':'pri'}" data-a="lsim" data-v="0">One at a time</button> <button class="btn ${room.sim?'pri':''}" data-a="lsim" data-v="1">Everyone at once</button></div>
+     <div>Computer speed ${speedSel()} <span class="muted">(computers run on your screen, so keep this tab open)</span></div></div>`:`<p class="muted">Turns: <b>${room.sim?'Everyone at once':'One at a time'}</b></p>`}
    ${host?`<button class="btn pri" data-a="netgo" ${seats.length>=2?'':'disabled'}>Start with ${seats.length} player${seats.length===1?'':'s'}</button>`:'<p class="muted">The host starts the game.</p>'}</div>`}
 async function netGo(){if(!room)return;const seats=seatsOf(room);if(seats.length<2)return;
-  const pl=seats.map(x=>({name:x.name,h:true,f:x.f,score:0,mir:x.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[x.f].uses}));
-  const save=S;S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};newHand();const st=JSON.stringify(S);S=save;
+  const pl=seats.map(x=>({name:x.name,h:!x.ai,f:x.f,score:0,mir:x.f==='NEU'?3:MIR_PER_MATCH,uses:FATES[x.f].uses}));
+  const save=S;S={mid:Date.now().toString(36)+Math.random().toString(36).slice(2,7),sim:!!room.sim,pl,deck:newDeck(),starter:rand(pl.length)-1,hand:null,log:[],over:false,summary:null,handNo:0};newHand();const st=JSON.stringify(S);S=save;
   await net.set(rp(code)+'/order',seats.map(x=>x.uid));await net.set(rp(code)+'/state',st)}
 function netAct(a,x){
   net.transact(rp(code)+'/state',cur=>{if(!cur)return cur;const keepS=S;S=JSON.parse(cur);
@@ -559,7 +612,8 @@ async function leave(){const c=code,host=room&&room.host===uid;if(unwatch){unwat
 
 /* ----------------------------------------------------------------- events */
 document.addEventListener('change',e=>{const lf=e.target.closest('[data-lobbyfate]');
-  if(lf&&net&&code){const k=lf.dataset.lobbyfate,v=lf.value;myFate=v;net.transact(rp(code),r=>{if(!r)return r;if(r.state||!r['s'+k]||r['s'+k].uid!==uid)return;r['s'+k].f=v;return r}).catch(err=>console.error(err));return}
+  if(lf&&net&&code){const k=lf.dataset.lobbyfate,v=lf.value;net.transact(rp(code),r=>{if(!r)return r;const x=r['s'+k];if(r.state||!x||!(x.uid===uid||(x.ai&&r.host===uid)))return;x.f=v;return r}).catch(err=>console.error(err));if(room&&room['s'+k]&&room['s'+k].uid===uid)myFate=v;return}
+  const sp=e.target.closest('[data-speed]');if(sp){aiSpeed=sp.value;try{localStorage.setItem('dose-speed',aiSpeed)}catch(_){}document.querySelectorAll('[data-speed]').forEach(x=>x.value=aiSpeed);if(screen==='game')kick();return}
   const s=e.target.closest('[data-seat]');if(!s)return;const i=+s.dataset.seat;if(s.dataset.k==='h')setup.seats[i].h=s.value==='1';else{setup.seats[i].f=s.value;showSetup()}});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a;
   switch(a){
@@ -572,12 +626,17 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   case 'resetstats':if(t.dataset.sure){saveStats({m:[]});showStats()}else{t.dataset.sure='1';t.textContent='Click again to delete all stats'}break;
   case 'resume':screen='game';render();break;
   case 'num':setup.n=+t.dataset.v;showSetup();break;
+  case 'sim':setup.sim=t.dataset.v==='1';showSetup();break;
+  case 'lsim':if(net&&code)net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid)return;r.sim=t.dataset.v==='1';return r}).catch(err=>console.error(err));break;
+  case 'addai':if(net&&code)net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid)return;const k=Array.from({length:MAXP},(_,i)=>i).find(i=>!r['s'+i]);if(k===undefined)return;
+    r['s'+k]={uid:'ai-'+Math.random().toString(36).slice(2,8),name:`Computer ${k+1}`,f:pick(FKEYS),ai:true};return r}).catch(err=>console.error(err));break;
+  case 'rmai':if(net&&code){const k=t.dataset.k;net.transact(rp(code),r=>{if(!r)return r;if(r.state||r.host!==uid||!r['s'+k]||!r['s'+k].ai)return;delete r['s'+k];return r}).catch(err=>console.error(err))}break;
   case 'start':case 'again':closeModal();startMatch();break;
   case 'next':send(-1,'next');break;
-  case 'draw':case 'stop':case 'burn':pending=null;send(H().turn,a);break;
-  case 'rep':pending={kind:'rep',by:H().turn};render();break;
-  case 'ability':{const i=H().turn,f=S.pl[i].f;if(f==='MAC'||f==='NK'){pending={kind:f==='NK'?'halt':'push',by:i};render()}else send(i,'ability');break}
-  case 'order':send(H().turn,'order',+t.dataset.v);break;
+  case 'draw':case 'stop':case 'burn':pending=null;send(uiSeat,a);break;
+  case 'rep':pending={kind:'rep',by:uiSeat};render();break;
+  case 'ability':{const i=uiSeat,f=S.pl[i].f;if(f==='MAC'||f==='NK'){pending={kind:f==='NK'?'halt':'push',by:i};render()}else send(i,'ability');break}
+  case 'order':send(uiSeat,'order',+t.dataset.v);break;
   case 'cancel':pending=null;render();break;
   case 'target':{if(!pending)break;const j=+t.dataset.i,P=pending;pending=null;send(P.by,P.kind==='rep'?'rep':'ability',j);break}
   case 'r-rep':case 'r-undo':case 'r-accept':send(H().rescue.i,a);break;
